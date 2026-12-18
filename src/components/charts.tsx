@@ -9,10 +9,10 @@ import { Card } from './ui';
  * figures of its group, and every chart can be read as a table. Bar lengths are the only place an amount becomes a number.
  */
 export const SERIES = {
-  invoiced: { label: 'Invoiced', color: '#b5551c' },
-  received: { label: 'Received', color: '#2a6fb0' },
+  invoiced: { label: 'Invoiced', color: '#1d5fa0' },
+  received: { label: 'Received', color: '#1a9a72' },
   outstanding: { label: 'Outstanding', color: '#c98500' },
-  expected: { label: 'Expected, not invoiced', color: '#7a4fa3' },
+  expected: { label: 'Expected, not invoiced', color: '#b06ad0' },
 } as const;
 export interface Serie {
   key: string;
