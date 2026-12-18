@@ -1,0 +1,629 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api } from '../api';
+import { DownloadButton, PdfDialog } from '../components/files';
+import { FilterBar } from '../components/filters';
+import { ConfirmDialog, FormBox, orNull, ReasonDialog, SelectField, TextField, useForm, whole } from '../components/form';
+import { HistoryTable, valueText } from '../components/history';
+import { Pager, Table } from '../components/table';
+import { Badge, Card, Details, Icon, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
+import { count, date, dateTime, fieldLabel, inr, label, pct } from '../format';
+import { useAction, useFilters, useLoad } from '../hooks';
+import { useCan } from '../session';
+import type { AnnexureType, Batch, BatchListRow, BatchMilestone, Client, Conflict, Course, HistoryRow, Program, PurchaseOrder } from '../types';
+import { Verifications } from './verifications';
+
+/* ── The list (PRD §4) ─────────────────────────────────────────────────────────────────────────────────────────────── */
+export function BatchList() {
+  const can = useCan();
+  const filters = useFilters(['search', 'program_id', 'course_id', 'annexure_type_id', 'status', 'source', 'conflicts']);
+  const list = useLoad<BatchListRow[]>('/batches', { ...filters.values, page: filters.page });
+  return (
+    <>
+      <PageHead
+        title="Batch Management"
+        sub="Batches from the API and those entered by hand, with the state of their milestones."
+        actions={
+          can('batches.create') ? (
+            <Link className="btn" to="/batches/new">
+              <Icon name="plus" size={16} /> Add batch
+            </Link>
+          ) : null
+        }
+      />
+      <FilterBar
+        filters={filters}
+        show={['search', 'program_id', 'course_id', 'annexure_type_id']}
+        searchLabel="Search batch or course"
+        extra={[
+          { key: 'status', label: 'Status', all: 'All statuses', options: ['DRAFT', 'APPROVED', 'CANCELLED'].map((value) => ({ value, label: label(value) })) },
+          { key: 'source', label: 'Source', all: 'API and manual', options: [{ value: 'API', label: 'API' }, { value: 'MANUAL', label: 'Entered by hand' }] },
+          { key: 'conflicts', label: 'API differences', all: 'All', options: [{ value: 'true', label: 'To review' }, { value: 'false', label: 'None' }] },
+        ]}
+      />
+      <Ready of={list}>
+        {(rows, meta) => (
+          <>
+            <Table
+              caption="Batches"
+              pin
+              rows={rows}
+              rowKey={(b) => b.id}
+              dim={(b) => b.status === 'CANCELLED'}
+              empty={filters.active ? 'No batch matches these filters.' : 'There are no batches yet.'}
+              columns={[
+                {
+                  key: 'name',
+                  label: 'Batch',
+                  cell: (b) => (
+                    <>
+                      <Link to={`/batches/${b.id}`}>{b.name}</Link>
+                      {b.open_conflicts ? (
+                        <small>
+                          <Badge status="OPEN">
+                            {b.open_conflicts} API {b.open_conflicts === 1 ? 'difference' : 'differences'}
+                          </Badge>
+                        </small>
+                      ) : null}
+                    </>
+                  ),
+                },
+                { key: 'course', label: 'Course and program', cell: (b) => (<>{b.course_name ?? '–'}<small>{b.program_name}</small></>) },
+                { key: 'annexure', label: 'Annexure', nowrap: true, cell: (b) => b.annexure_name ?? '–' },
+                { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{date(b.end_date)}</small></>) },
+                { key: 'quantity', label: 'Batch quantity', num: true, cell: (b) => count(b.batch_quantity) },
+                { key: 'approved', label: 'Approved', num: true, cell: (b) => count(b.approved_quantity) },
+                { key: 'status', label: 'Status', cell: (b) => (<><Badge status={b.status} /><small>{b.source === 'API' ? 'From the API' : 'Entered by hand'}</small></>) },
+                {
+                  key: 'milestones',
+                  label: 'Milestones',
+                  cell: (b) =>
+                    b.milestones.length ? (
+                      <div className="row-actions">
+                        {b.milestones.map((m) => (
+                          <Badge key={m.code} status={m.status} title={m.name}>
+                            {m.code} {label(m.status)}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="muted">{b.status === 'APPROVED' ? 'Not created yet' : '–'}</span>
+                    ),
+                },
+              ]}
+            />
+            <Pager meta={meta} onPage={filters.setPage} />
+          </>
+        )}
+      </Ready>
+    </>
+  );
+}
+
+/* ── One batch ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+type Dialog = { is: 'approve' | 'cancel' | 'delete' | 'revise' } | { is: 'mark' | 'unmark'; m: BatchMilestone } | { is: 'accept' | 'dismiss'; c: Conflict };
+const TABS = { overview: 'Overview', verifications: 'Verifications', orders: 'Purchase orders', history: 'History' } as const;
+type Tab = keyof typeof TABS;
+
+export function BatchPage() {
+  const { id } = useParams();
+  const can = useCan();
+  const go = useNavigate();
+  const toast = useToast();
+  const batch = useLoad<Batch>(`/batches/${id}`);
+  const view = useFilters(['tab']);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const start = useAction();
+  const close = () => setDialog(null);
+  const send = async (path: string, body?: unknown) => {
+    toast((await api.post(path, body)).message);
+    batch.reload();
+  };
+  const allowed = (Object.keys(TABS) as Tab[]).filter(
+    (t) => t === 'overview' || (t === 'verifications' && can('verifications.view')) || (t === 'orders' && can('purchase_orders.view')) || (t === 'history' && can('batches.view_history')),
+  );
+  const tab = allowed.find((t) => t === view.values.tab) ?? 'overview';
+  return (
+    <Ready of={batch}>
+      {(b) => (
+        <>
+          <PageHead
+            title={b.name}
+            sub={`${b.course_name ?? 'No course yet'}, ${b.program_name ?? 'no program yet'}`}
+            back={{ to: '/batches', label: 'Batches' }}
+            actions={<BatchActions b={b} ask={setDialog} />}
+          />
+          {b.status === 'CANCELLED' ? (
+            <Notice tone="info">
+              Cancelled on {dateTime(b.cancelled_at)}. Reason: {b.cancel_reason}
+            </Notice>
+          ) : null}
+          {b.status === 'APPROVED' && !b.snapshot ? (
+            <Notice tone="warn">
+              The milestones of this batch are not created yet: {b.terms_problem ?? 'its configuration is missing'}.{' '}
+              {can('batches.approve') ? (
+                <button type="button" className="link-btn" disabled={start.busy} onClick={() => void start.run(() => send(`/batches/${b.id}/initialize`))}>
+                  {start.busy ? 'Creating…' : 'Create them now'}
+                </button>
+              ) : null}
+              {start.error ? <div>{start.error.message}</div> : null}
+            </Notice>
+          ) : null}
+          {b.conflicts.length ? <Conflicts rows={b.conflicts} can={can('batches.edit')} ask={setDialog} /> : null}
+          {allowed.length > 1 ? (
+            <Tabs name="Batch" value={tab} onChange={(t) => view.set({ tab: t === 'overview' ? '' : t })} tabs={allowed.map((key) => ({ key, label: TABS[key] }))} />
+          ) : null}
+          {tab === 'overview' ? <Overview b={b} ask={setDialog} /> : null}
+          {tab === 'verifications' ? <Verifications batch={b} onChanged={batch.reload} /> : null}
+          {tab === 'orders' ? <Orders batch={b} /> : null}
+          {tab === 'history' ? <History id={b.id} /> : null}
+
+          {dialog?.is === 'approve' ? (
+            <ConfirmDialog title="Approve this batch?" yes="Approve batch" onClose={close} save={() => send(`/batches/${b.id}/approve`)}>
+              <p>
+                {b.name} enters the invoicing workflow. Its milestones are created from the configuration in force on its start date ({date(b.start_date)}).
+              </p>
+              <p>After approval the program, course, Annexure and batch quantity can no longer be changed.</p>
+            </ConfirmDialog>
+          ) : null}
+          {dialog?.is === 'delete' ? (
+            <ConfirmDialog
+              title="Delete this draft?"
+              yes="Delete draft"
+              danger
+              onClose={close}
+              save={async () => {
+                toast((await api.del(`/batches/${b.id}`)).message);
+                go('/batches', { replace: true });
+              }}
+            >
+              <p>{b.name} is a draft: no purchase order, milestone or invoice depends on it. It disappears from the list.</p>
+            </ConfirmDialog>
+          ) : null}
+          {dialog?.is === 'cancel' ? (
+            <ReasonDialog
+              title={`Cancel ${b.name}`}
+              text="The batch stays in the history and nothing more can be invoiced for it. This cannot be taken back."
+              saveLabel="Cancel batch"
+              danger
+              onClose={close}
+              save={(reason) => send(`/batches/${b.id}/cancel`, { reason })}
+            />
+          ) : null}
+          {dialog?.is === 'revise' ? (
+            <ReasonDialog
+              title="Revise the financial terms"
+              text="The terms are taken again from the configuration now in force. Milestones that already have an invoice keep their terms, and the earlier terms stay in the history."
+              saveLabel="Revise terms"
+              onClose={close}
+              save={(reason) => send(`/batches/${b.id}/revise-terms`, { reason })}
+            />
+          ) : null}
+          {dialog?.is === 'mark' ? (
+            <ReasonDialog
+              title={`Mark ${dialog.m.code} Not Eligible`}
+              text={`${dialog.m.name} no longer counts as receivable.`}
+              saveLabel="Mark Not Eligible"
+              danger
+              onClose={close}
+              save={(reason) => send(`/batch-milestones/${dialog.m.id}/not-eligible`, { reason })}
+            />
+          ) : null}
+          {dialog?.is === 'unmark' ? (
+            <ReasonDialog title={`Make ${dialog.m.code} eligible again`} saveLabel="Make eligible again" onClose={close} save={(reason) => send(`/batch-milestones/${dialog.m.id}/eligible-again`, { reason })} />
+          ) : null}
+          {dialog?.is === 'accept' || dialog?.is === 'dismiss' ? (
+            <ReasonDialog
+              title={dialog.is === 'accept' ? 'Take the API value' : 'Keep the SARTHI value'}
+              text={
+                dialog.is === 'accept'
+                  ? `${fieldLabel(dialog.c.field)}: ${valueText(dialog.c.local_value)} becomes ${valueText(dialog.c.api_value)}.`
+                  : `${fieldLabel(dialog.c.field)} stays ${valueText(dialog.c.local_value)}.`
+              }
+              label="Note"
+              field="note"
+              saveLabel={dialog.is === 'accept' ? 'Take API value' : 'Keep ours'}
+              onClose={close}
+              save={(note) => send(`/batch-conflicts/${dialog.c.id}/${dialog.is}`, { note })}
+            />
+          ) : null}
+        </>
+      )}
+    </Ready>
+  );
+}
+
+function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
+  const can = useCan();
+  const approved = b.status === 'APPROVED';
+  const draft = b.status === 'DRAFT';
+  return (
+    <>
+      <Badge status={b.status} />
+      {approved && can('invoices.view') && b.milestones.length ? (
+        <Link className="btn ghost" to={`/invoicing/batches?search=${encodeURIComponent(b.name)}`}>
+          Invoicing
+        </Link>
+      ) : null}
+      {(approved || draft) && can('batches.edit') ? (
+        <Link className="btn ghost" to={`/batches/${b.id}/edit`}>
+          Edit
+        </Link>
+      ) : null}
+      {approved && b.snapshot && can('financial_config.activate') ? (
+        <button type="button" className="btn ghost" onClick={() => ask({ is: 'revise' })}>
+          Revise terms
+        </button>
+      ) : null}
+      {draft && can('batches.delete') ? (
+        <button type="button" className="btn danger" onClick={() => ask({ is: 'delete' })}>
+          Delete draft
+        </button>
+      ) : null}
+      {approved && can('batches.cancel') ? (
+        <button type="button" className="btn danger" onClick={() => ask({ is: 'cancel' })}>
+          Cancel batch
+        </button>
+      ) : null}
+      {draft && can('batches.approve') ? (
+        <button type="button" className="btn" onClick={() => ask({ is: 'approve' })}>
+          Approve batch
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function Conflicts({ rows, can, ask }: { rows: Conflict[]; can: boolean; ask: (d: Dialog) => void }) {
+  return (
+    <Card title="The API sends different values" sub="SARTHI keeps its own value until someone decides." flush>
+      <Table
+        caption="API differences"
+        rows={rows}
+        rowKey={(c) => c.id}
+        empty=""
+        columns={[
+          { key: 'field', label: 'Field', cell: (c) => fieldLabel(c.field) },
+          { key: 'local', label: 'In SARTHI', cell: (c) => valueText(c.local_value) },
+          { key: 'api', label: 'From the API', cell: (c) => <b>{valueText(c.api_value)}</b> },
+          { key: 'detected', label: 'Found on', nowrap: true, cell: (c) => dateTime(c.detected_at) },
+          {
+            key: 'act',
+            label: 'Decision',
+            cell: (c) =>
+              can ? (
+                <div className="row-actions">
+                  <button type="button" className="btn sm" onClick={() => ask({ is: 'accept', c })}>
+                    Take API value
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => ask({ is: 'dismiss', c })}>
+                    Keep ours
+                  </button>
+                </div>
+              ) : (
+                'Waiting for review'
+              ),
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
+  const can = useCan();
+  /* On a batch from the API, the fields someone entered by hand are named: the sync does not overwrite them. */
+  const own = (field: string) => (b.source === 'API' && b.field_sources[field] === 'MANUAL' ? ' (entered by hand)' : '');
+  const f = b.snapshot?.terms.financial;
+  return (
+    <>
+      <Card title="Batch">
+        <Details
+          items={[
+            ['Program', b.program_name],
+            ['Course', b.course_name],
+            ['Annexure', b.annexure_name],
+            ['Batch quantity', `${count(b.batch_quantity)}${own('batch_quantity')}`],
+            ['Approved candidates', `${count(b.approved_quantity)}${own('approved_quantity')}`],
+            ['Start date', `${date(b.start_date)}${own('start_date')}`],
+            ['End date', `${date(b.end_date)}${own('end_date')}`],
+            ['Client (Bill To)', b.client_name ?? 'The default client'],
+            ['Client PO number', b.client_po_number],
+            ['Client PO line item', b.client_po_line_item],
+            ['Source', b.source === 'API' ? `API (id ${b.external_id})` : 'Entered by hand'],
+            b.last_synced_at ? ['Last synchronized', dateTime(b.last_synced_at)] : null,
+            b.approved_at ? ['Approved', `${dateTime(b.approved_at)} by ${b.approved_by_name ?? '–'}`] : null,
+            b.remarks ? ['Remarks', b.remarks] : null,
+          ]}
+        />
+      </Card>
+      {b.milestones.length ? (
+        <Card title="Milestones" sub="From the milestone configuration fixed for this batch." flush>
+          <Table
+            caption="Milestones"
+            pin
+            rows={b.milestones}
+            rowKey={(m) => m.id}
+            empty=""
+            columns={[
+              {
+                key: 'name',
+                label: 'Milestone',
+                cell: (m) => (
+                  <>
+                    {can('invoices.view') ? <Link to={`/invoicing/milestones/${m.id}`}>{m.code}</Link> : <b>{m.code}</b>}
+                    <small>{m.name}</small>
+                  </>
+                ),
+              },
+              { key: 'pct', label: 'Share', num: true, cell: (m) => pct(m.percentage) },
+              { key: 'date', label: 'Expected date', nowrap: true, cell: (m) => date(m.expected_date) },
+              { key: 'qty', label: 'Invoice quantity', num: true, cell: (m) => count(m.invoice_quantity) },
+              { key: 'condition', label: 'Condition', cell: (m) => m.eligibility_condition },
+              { key: 'status', label: 'Status', cell: (m) => <Badge status={m.status} /> },
+              { key: 'blockers', label: 'Still needed', cell: (m) => <StillNeeded m={m} /> },
+              ...(can('verifications.mark_not_eligible') && b.status === 'APPROVED'
+                ? [
+                    {
+                      key: 'act',
+                      label: 'Eligibility',
+                      cell: (m: BatchMilestone) =>
+                        m.not_eligible ? (
+                          <button type="button" className="btn ghost sm" onClick={() => ask({ is: 'unmark', m })}>
+                            Eligible again
+                          </button>
+                        ) : ['NOT_DUE', 'UPCOMING', 'DUE'].includes(m.status) ? (
+                          <button type="button" className="btn ghost sm" onClick={() => ask({ is: 'mark', m })}>
+                            Mark Not Eligible
+                          </button>
+                        ) : (
+                          '–'
+                        ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </Card>
+      ) : null}
+      {f && b.snapshot ? (
+        <Card title="Financial terms" sub={`Fixed for this batch on ${dateTime(b.snapshot.created_at)}, revision ${b.snapshot.revision}. Later changes of the configuration do not change them.`}>
+          <Details
+            items={[
+              ['Course fee per student', `${inr(f.fee_per_student)} ${f.fee_includes_gst ? 'including GST' : 'excluding GST'}`],
+              ['Pricing', `${label(f.pricing_method)}${f.billing_units ? `, ${f.billing_units} units` : ''}`],
+              ['GST', f.tax_treatment === 'TAXABLE' ? pct(f.gst_rate) : label(f.tax_treatment)],
+              ['Bid reference', f.bid_reference],
+              ['Milestone configuration', `${b.snapshot.terms.milestone_set.name}, version ${b.snapshot.terms.milestone_set.version}`],
+              b.snapshot.reason ? ['Reason of the revision', b.snapshot.reason] : null,
+            ]}
+          />
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
+/* What is missing before the milestone can be invoiced. */
+export function StillNeeded({ m }: { m: { blockers: string[]; can_generate: boolean; not_eligible_reason: string | null } }) {
+  if (m.not_eligible_reason) return <>Not Eligible: {m.not_eligible_reason}</>;
+  if (m.can_generate) return <>Nothing, ready to invoice</>;
+  if (!m.blockers.length) return <>–</>;
+  return (
+    <ul className="blockers">
+      {m.blockers.map((x) => (
+        <li key={x}>{x}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Orders({ batch }: { batch: Batch }) {
+  const can = useCan();
+  const toast = useToast();
+  const mayGenerate = batch.status === 'APPROVED' && can('purchase_orders.generate');
+  const list = useLoad<PurchaseOrder[]>(`/batches/${batch.id}/purchase-orders`);
+  const template = useLoad<{ template_name?: string; version?: number } | null>(mayGenerate ? '/po-templates/applicable' : null, { batch_id: batch.id });
+  const [ask, setAsk] = useState(false);
+  const [pdf, setPdf] = useState<PurchaseOrder | null>(null);
+  const noTemplate = mayGenerate && !template.loading && !template.error && !template.data;
+  const issued = list.data?.some((p) => p.status === 'ISSUED');
+  return (
+    <Card
+      title="Purchase orders"
+      flush
+      actions={
+        mayGenerate && list.data && !issued ? (
+          <button type="button" className="btn" onClick={() => setAsk(true)} disabled={noTemplate || template.loading}>
+            Generate PO
+          </button>
+        ) : null
+      }
+    >
+      {noTemplate && !issued ? <Notice tone="warn">No active PO template applies to this batch. Activate one under PO Templates first.</Notice> : null}
+      {batch.status === 'DRAFT' ? <Notice tone="info">A purchase order can be generated once the batch is approved.</Notice> : null}
+      <Ready of={list}>
+        {(rows) => (
+          <Table
+            caption="Purchase orders of this batch"
+            rows={rows}
+            rowKey={(p) => p.id}
+            dim={(p) => p.status === 'CANCELLED'}
+            empty="No purchase order has been generated for this batch."
+            columns={[
+              { key: 'number', label: 'PO number', cell: (p) => <Link to={`/purchase-orders/${p.id}`}>{p.po_number}</Link> },
+              { key: 'date', label: 'Date', nowrap: true, cell: (p) => date(p.po_date) },
+              { key: 'quantity', label: 'Quantity', num: true, cell: (p) => count(p.quantity) },
+              { key: 'total', label: 'Total', num: true, cell: (p) => inr(p.total_amount) },
+              { key: 'status', label: 'Status', cell: (p) => (<><Badge status={p.status} />{p.cancel_reason ? <small>{p.cancel_reason}</small> : null}</>) },
+              {
+                key: 'act',
+                label: 'Document',
+                cell: (p) =>
+                  can('purchase_orders.download') ? (
+                    <div className="row-actions">
+                      <button type="button" className="btn ghost sm" onClick={() => setPdf(p)}>
+                        View
+                      </button>
+                      <DownloadButton path={`/purchase-orders/${p.id}/download`} icon={`Download ${p.po_number}`} />
+                    </div>
+                  ) : (
+                    '–'
+                  ),
+              },
+            ]}
+          />
+        )}
+      </Ready>
+      {ask ? (
+        <ConfirmDialog
+          title="Generate the purchase order?"
+          yes="Generate PO"
+          onClose={() => setAsk(false)}
+          save={async () => {
+            toast((await api.post(`/batches/${batch.id}/purchase-orders`)).message);
+            list.reload();
+          }}
+        >
+          <p>
+            {batch.name} gets a numbered purchase order{template.data?.template_name ? ` from the template ${template.data.template_name}` : ''}. An issued PO is never changed; it can only be cancelled with a reason.
+          </p>
+        </ConfirmDialog>
+      ) : null}
+      {pdf ? <PdfDialog title={pdf.po_number} path={`/purchase-orders/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
+    </Card>
+  );
+}
+
+function History({ id }: { id: string }) {
+  const list = useLoad<HistoryRow[]>(`/batches/${id}/history`);
+  return (
+    <Card title="History" sub="Every change of the batch, its milestones, verifications and API differences." flush>
+      <Ready of={list}>{(rows) => <HistoryTable rows={rows} caption="History of the batch" />}</Ready>
+    </Card>
+  );
+}
+
+/* ── Add and edit (manual fallback, PRD §4.3) ──────────────────────────────────────────────────────────────────────── */
+const EMPTY = {
+  program_id: '',
+  course_id: '',
+  name: '',
+  batch_quantity: '',
+  approved_quantity: '',
+  start_date: '',
+  end_date: '',
+  annexure_type_id: '',
+  client_po_number: '',
+  client_po_line_item: '',
+  client_id: '',
+  remarks: '',
+  reason: '',
+};
+type Values = typeof EMPTY;
+const KEYS = Object.keys(EMPTY) as (keyof Values)[];
+
+export const BatchNew = () => (
+  <>
+    <PageHead title="Add batch" sub="For a batch the API does not deliver. It is saved as a draft and starts its workflow when it is approved." back={{ to: '/batches', label: 'Batches' }} />
+    <BatchForm />
+  </>
+);
+export function BatchEdit() {
+  const { id } = useParams();
+  const batch = useLoad<Batch>(`/batches/${id}`);
+  return (
+    <Ready of={batch}>
+      {(b) => (
+        <>
+          <PageHead title={`Edit ${b.name}`} back={{ to: `/batches/${b.id}`, label: b.name }} />
+          {b.status === 'CANCELLED' ? <Notice tone="info">This batch is cancelled and can no longer be changed.</Notice> : <BatchForm batch={b} />}
+        </>
+      )}
+    </Ready>
+  );
+}
+
+const pick = <T extends { id: string; name: string; is_active?: boolean }>(rows: T[] | null, current: string) =>
+  (rows ?? []).filter((r) => r.is_active !== false || r.id === current).map((r) => ({ value: r.id, label: r.name }));
+
+function BatchForm({ batch }: { batch?: Batch }) {
+  const go = useNavigate();
+  const toast = useToast();
+  const approved = batch?.status === 'APPROVED';
+  const [first] = useState<Values>(() =>
+    batch ? (Object.fromEntries(KEYS.map((k) => [k, String((batch as unknown as Record<string, unknown>)[k] ?? '')])) as Values) : EMPTY,
+  );
+  const form = useForm<Values>(first);
+  const v = form.values;
+  const programs = useLoad<Program[]>('/programs');
+  const courses = useLoad<Course[]>(v.program_id ? '/courses' : null, { program_id: v.program_id });
+  const annexures = useLoad<AnnexureType[]>('/annexure-types');
+  const clients = useLoad<Client[]>('/clients', { active: true });
+  const { busy, error, run } = useAction();
+  const changed = (k: keyof Values) => v[k] !== first[k];
+  const save = async () => {
+    const all: Partial<Record<keyof Values, unknown>> = {
+      program_id: v.program_id || undefined,
+      course_id: v.course_id || undefined,
+      name: v.name,
+      batch_quantity: whole(v.batch_quantity) ?? undefined,
+      approved_quantity: whole(v.approved_quantity),
+      start_date: v.start_date || undefined,
+      end_date: v.end_date || undefined,
+      annexure_type_id: v.annexure_type_id || undefined,
+      client_po_number: orNull(v.client_po_number),
+      client_po_line_item: orNull(v.client_po_line_item),
+      client_id: v.client_id || null,
+      remarks: orNull(v.remarks),
+    };
+    await run(async () => {
+      try {
+        /* An edit sends only what changed, so API values nobody touched stay API values. */
+        const body = batch ? { ...Object.fromEntries(Object.entries(all).filter(([k]) => changed(k as keyof Values))), ...(approved ? { reason: v.reason } : {}) } : all;
+        const r = batch ? await api.patch<Batch>(`/batches/${batch.id}`, body) : await api.post<Batch>('/batches', body);
+        toast(r.message);
+        go(`/batches/${r.data.id}`);
+      } catch (e) {
+        form.setErrors((e as { fields?: () => Record<string, string> }).fields?.() ?? {});
+        throw e;
+      }
+    });
+  };
+  return (
+    <Card>
+      {approved ? <Notice tone="info">This batch is approved: its program, course, Annexure and batch quantity are fixed. Other changes need a reason.</Notice> : null}
+      <FormBox
+        onSubmit={save}
+        error={error}
+        shown={KEYS}
+        actions={
+          <>
+            <Link className="btn ghost" to={batch ? `/batches/${batch.id}` : '/batches'}>
+              Cancel
+            </Link>
+            <button className="btn" disabled={busy || (!!batch && !KEYS.some((k) => k !== 'reason' && changed(k)))}>
+              {busy ? 'Saving…' : batch ? 'Save changes' : 'Save draft'}
+            </button>
+          </>
+        }
+      >
+        <div className="form-grid">
+          <SelectField form={form} name="program_id" label="Program" required empty="Choose a program" disabled={approved} options={pick(programs.data, v.program_id)} onPick={() => form.set('course_id', '')} />
+          <SelectField form={form} name="course_id" label="Course" required empty={v.program_id ? 'Choose a course' : 'Choose the program first'} disabled={approved || !v.program_id} options={pick(courses.data, v.course_id)} />
+          <TextField form={form} name="name" label="Batch name" required maxLength={200} />
+          <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={approved} options={pick(annexures.data, v.annexure_type_id)} hint="Decides the milestones and the invoice of the batch." />
+          <TextField form={form} name="batch_quantity" label="Batch quantity" required inputMode="numeric" disabled={approved} />
+          <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" hint="When known. Not more than the batch quantity." />
+          <TextField form={form} name="start_date" label="Start date" type="date" required />
+          <TextField form={form} name="end_date" label="End date" type="date" required />
+          <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
+          <TextField form={form} name="client_po_line_item" label="Client PO line item" maxLength={20} />
+          <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />
+          <TextField form={form} name="remarks" label="Remarks" wide rows={3} maxLength={2000} />
+          {approved ? <TextField form={form} name="reason" label="Reason for the change" wide rows={2} required maxLength={1000} /> : null}
+        </div>
+      </FormBox>
+    </Card>
+  );
+}
