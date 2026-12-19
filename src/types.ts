@@ -87,6 +87,14 @@ export interface Course {
   is_active: boolean;
   batches: number;
   financial_configs: number;
+  /* Those its active fees are for. */
+  annexures: { id: string; name: string }[];
+}
+/* The milestone types an Annexure uses, each with the verifications it always needs, and the rules on their order. */
+export interface AnnexureRules {
+  milestone_types: Partial<Record<string, string[]>>;
+  first_milestone: string | null;
+  placement_last: boolean;
 }
 export interface AnnexureType {
   id: string;
@@ -95,8 +103,54 @@ export interface AnnexureType {
   description: string | null;
   workflow: string;
   is_active: boolean;
+  rules: AnnexureRules;
+  /* The description of service on its invoices, with placeholders such as {BATCH}. */
+  invoice_description: string;
+  /* Its invoices are issued by the system when they are due, and mailed to these addresses. */
+  auto_invoice: boolean;
+  invoice_mail_to: string[];
+  /* Days before a milestone is expected that a reminder comes; null: no reminders. */
+  reminder_days: number | null;
+  /* Milestones that would be invoiced now. */
+  ready_milestones: number;
   active_milestone_sets: number;
   batches: number;
+}
+
+/* A batch that waits for something before its invoicing starts. */
+export interface LobbyBatch {
+  id: string;
+  status: 'DRAFT' | 'APPROVED';
+  name: string | null;
+  program_id: string | null;
+  program_name: string | null;
+  course_id: string | null;
+  course_name: string | null;
+  annexure_type_id: string | null;
+  annexure_name: string | null;
+  batch_quantity: number | null;
+  approved_quantity: number | null;
+  start_date: string | null;
+  end_date: string | null;
+  external_code: string | null;
+  external_course: { id: string | null; code: string | null; name: string | null } | null;
+  centre_name: string | null;
+  district_name: string | null;
+  external_started_at: string | null;
+  external_ended_at: string | null;
+  needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
+  suggestions: { id: string; name: string; code: string | null; category: string | null }[];
+}
+export interface Notification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  batch_id: string | null;
+  milestone_id: string | null;
+  invoice_id: string | null;
+  created_at: string;
+  is_read: boolean;
 }
 
 export type ConfigStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
@@ -200,6 +254,8 @@ interface BatchBase {
   end_date: string | null;
   annexure_type_id: string;
   annexure_code: string | null;
+  /* The system that keeps the number of students (then it is not changed here); null = kept here. */
+  students_from: string | null;
   annexure_name: string | null;
   client_po_number: string | null;
   client_po_line_item: string | null;
@@ -217,6 +273,12 @@ interface BatchBase {
   remarks: string | null;
   open_conflicts: number;
   snapshot_revision: number | null;
+  /* As the other system has them. */
+  external_code: string | null;
+  centre_name: string | null;
+  district_name: string | null;
+  external_started_at: string | null;
+  external_ended_at: string | null;
 }
 export interface BatchListRow extends BatchBase {
   milestones: { code: string; name: string; percentage: string; status: MilestoneStatus; can_generate: boolean }[];
@@ -303,6 +365,10 @@ export interface GridMilestone {
   expected_date: string | null;
   invoice_quantity: number;
   not_eligible_reason: string | null;
+  /* What it would be invoiced at now; null once it has an invoice. */
+  amounts: Amounts | null;
+  /* The last change of its student count, and how many there were. */
+  quantity_change: { changes: number; previous_quantity: number; new_quantity: number; changed_by_name: string; changed_at: string } | null;
   invoice: { id: string; invoice_number: string; invoice_date: string; due_date: string; total_amount: string; received: string; outstanding: string } | null;
 }
 export interface GridBatch {
@@ -315,9 +381,18 @@ export interface GridBatch {
   annexure_name: string;
   batch_quantity: number;
   approved_quantity: number | null;
+  quantity_limit: number;
   start_date: string;
   end_date: string;
+  centre_name: string | null;
   milestones: GridMilestone[];
+}
+export interface GridTotals {
+  ready: number;
+  invoiced: string;
+  received: string;
+  receivable: string;
+  overdue: string;
 }
 export interface Amounts {
   taxable: string;
@@ -374,16 +449,43 @@ export interface Invoice {
   cancelled_by_name: string | null;
   cancel_reason: string | null;
 }
-export interface InvoiceFull extends Invoice {
-  content: {
-    sac_code?: string | null;
-    line: { description: string };
-    tax: { cgst_rate: string; sgst_rate: string; igst_rate: string };
-    seller: { name: string; address: string; gstin: string | null };
-    buyer: { name: string; billing_address: string; gstin: string | null; buyer_name: string | null };
-    replaces: { id: string; invoice_number: string } | null;
-    amount_in_words: string;
+/* What a tax invoice says, as it was issued. */
+export interface InvoiceContent {
+  title: string;
+  invoice_number: string;
+  invoice_date: string;
+  sac_code?: string | null;
+  seller: {
+    name: string; address: string; state: string; gstin: string | null; pan: string | null; bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null; bank_ifsc: string | null;
+    bank_branch: string | null; signatory_name: string | null; signatory_designation: string | null;
   };
+  buyer: { name: string; billing_address: string; state: string; state_code: string; country: string; gstin: string | null; buyer_name: string | null; vendor_code: string | null };
+  po: { number: string; line_item: string | null } | null;
+  financial: { tax_treatment: string };
+  line: { description: string; quantity: number; unit_price: string; pricing_method: string; billing_units: string | null; percentage: string };
+  tax: { supply_type: string; cgst_rate: string; sgst_rate: string; igst_rate: string; taxable: string; cgst: string; sgst: string; igst: string; gst: string; total: string };
+  amount_in_words: string;
+  rate_note: string | null;
+  terms_and_conditions: string | null;
+  footer_text: string | null;
+  replaces: { id: string; invoice_number: string } | null;
+}
+export interface InvoiceMail {
+  id: string;
+  automatic: boolean;
+  recipients: string[];
+  status: 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
+  attempts: number;
+  last_error: string | null;
+  sent_at: string | null;
+  created_at: string;
+  created_by_name: string | null;
+}
+export interface InvoiceFull extends Invoice {
+  /* Issued by the system when it was due. */
+  auto_issued: boolean;
+  content: InvoiceContent;
+  mails: InvoiceMail[];
 }
 export interface Payment {
   id: string;
@@ -442,7 +544,7 @@ export interface MilestoneDetails {
   program: { id: string; name: string };
   course: { id: string; name: string; code: string | null };
   annexure: { id: string; code: string; name: string };
-  quantities: { original: number; approved: number | null; invoice: number; source: string; limit: number };
+  quantities: { original: number; approved: number | null; students_from: string | null; invoice: number; source: string; limit: number };
   financial: FinancialTerms;
   amounts: Amounts & { from: 'INVOICE' | 'CALCULATED'; parties_configured?: boolean };
   sac_code: string | null;
@@ -601,6 +703,7 @@ export interface ApiConfig {
   date_format: string;
   sync_frequency_minutes: number | null;
   timeout_ms: number;
+  auto_start: boolean;
   is_enabled: boolean;
   last_status: string | null;
   last_checked_at: string | null;

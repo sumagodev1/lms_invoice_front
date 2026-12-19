@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { today } from '../src/format';
-import { GenerateDialog } from '../src/pages/invoicing';
+import { GenerateDialog, InvoicingGrid } from '../src/pages/invoicing';
 import { AddPayment } from '../src/pages/payments';
 import { person, refused, sent, serve, show } from './server';
 
@@ -91,7 +91,8 @@ describe('generating an invoice', () => {
     expect(dialog.getByRole('button', { name: 'Please wait…' })).toBeDisabled();
     answer();
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Invoice generated: INV/2026-27/0007', expect.anything()));
-    expect(sent(calls, 'POST')).toHaveLength(1);
+    /* With the total that was shown, so nobody issues another amount unseen. */
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.00' }]);
   });
 
   it('says before issuing when no SAC code will be printed', async () => {
@@ -105,10 +106,113 @@ describe('generating an invoice', () => {
     serve({ ...me, ...details, 'POST /batch-milestones/m1/invoices': refused(409, 'This milestone already has an invoice.') });
     const onClose = vi.fn();
     show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={onClose} onDone={vi.fn()} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Generate invoice' }));
+    await screen.findByText('₹3,30,400.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate invoice' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This milestone already has an invoice.');
     expect(onClose).not.toHaveBeenCalled();
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the table of courses and milestones', () => {
+  const amounts = (n: number) => ({ taxable: `${n * 5000}.00`, gst: `${n * 900}.00`, total: `${n * 5900}.00` });
+  const milestone = (n: number, over: object = {}) => ({
+    id: `m${n}`, sequence: n, code: `M${n}`, name: ['First day', 'Fifteenth day', 'Placement'][n - 1], percentage: ['50.00', '40.00', '10.00'][n - 1], status: 'NOT_DUE', can_generate: false,
+    blockers: ['Not due before 15/01/2027'], expected_date: '2027-01-15', invoice_quantity: 30, not_eligible_reason: null, amounts: amounts(30), quantity_change: null, invoice: null, ...over,
+  });
+  const course = (milestones: object[], over: object = {}) => ({
+    id: 'b1', name: 'Batch 1', status: 'APPROVED', program_name: 'Program', course_name: 'Web Development', annexure_code: 'ANNEXURE_3', annexure_name: 'Annexure 3', batch_quantity: 30, approved_quantity: 30,
+    quantity_limit: 30, start_date: '2027-01-01', end_date: '2027-03-31', centre_name: 'Sample Centre', milestones, ...over,
+  });
+  const totals = { ready: 1, invoiced: '0.00', received: '0.00', receivable: '0.00', overdue: '0.00' };
+  const meta = { page: 1, limit: 20, total: 1, totalPages: 1, max_milestones: 3, totals };
+  const ready = { status: 'DUE', can_generate: true, blockers: [], expected_date: '2027-01-01' };
+  const user = person('Meera', 'invoices.view', 'invoices.generate', 'invoices.update_quantity', 'payments.add');
+  const detailsOf = (n: number) => ({
+    milestone: { id: 'm1', code: 'M1', name: 'First day', percentage: '50.00' }, batch: { id: 'b1', name: 'Batch 1' }, quantities: { original: 30, approved: 30, invoice: n, source: 'DEFAULT', limit: 30 }, amounts: amounts(n), sac_code: '999293',
+  });
+
+  it('has course, start, end, and one column per milestone; only a reached milestone can be generated', async () => {
+    serve({ 'GET /auth/me': { data: user }, 'GET /invoicing/batches': { data: [course([milestone(1, ready), milestone(2), milestone(3)]), course([milestone(1, { id: 'x1' })], { id: 'b2', name: 'Batch 2' })], meta } });
+    show(<InvoicingGrid />);
+    expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent)).toEqual(['Course name', 'Start date', 'End date', 'Milestone 1', 'Milestone 2', 'Milestone 3']);
+    expect(screen.getByRole('button', { name: 'Generate invoice: M1, Batch 1' })).toBeEnabled();
+    const second = screen.getByRole('button', { name: 'Generate invoice: M2, Batch 1' });
+    expect(second).toBeDisabled();
+    expect(second).toHaveAccessibleDescription('Not due before 15/01/2027');
+    expect(screen.getAllByText('₹1,77,000.00')).toHaveLength(4);
+    /* Another Annexure may have fewer milestones. */
+    expect(screen.getAllByText('No milestone')).toHaveLength(2);
+    expect(within(screen.getByRole('group', { name: 'Totals of the courses shown' })).getByText('Ready to generate').nextSibling).toHaveTextContent('1');
+  });
+
+  it('changes only the student count, shows the new amount first, and then who changed it', async () => {
+    let n = 30;
+    const calls = serve({
+      'GET /auth/me': { data: user },
+      'GET /invoicing/batches': () => ({
+        data: [course([milestone(1, { ...ready, invoice_quantity: n, amounts: amounts(n), quantity_change: n === 30 ? null : { changes: 1, previous_quantity: 30, new_quantity: n, changed_by_name: 'Meera', changed_at: '2027-01-02T05:00:00.000Z' } })])],
+        meta,
+      }),
+      'GET /batch-milestones/m1/details': () => ({ data: detailsOf(n) }),
+      'GET /batch-milestones/m1/quantity-preview': { data: { quantity: 28, limit: 30, exceeds_limit: false, current: { quantity: 30, ...amounts(30) }, amounts: amounts(28) } },
+      'PATCH /batch-milestones/m1/invoice-quantity': () => {
+        n = 28;
+        return { message: 'Invoice quantity changed' };
+      },
+      'GET /batch-milestones/m1/quantity-history': { data: [{ id: 1, previous_quantity: 30, new_quantity: 28, previous_total: '177000.00', new_total: '165200.00', exceeds_limit: false, reason: 'Two did not join', changed_by_name: 'Meera', changed_at: '2027-01-02T05:00:00.000Z' }] },
+    });
+    show(<InvoicingGrid />);
+    /* From the generate dialog, and back to it with the new amount. */
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate invoice: M1, Batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change the count' }));
+    const students = await screen.findByLabelText(/Students to invoice/);
+    await userEvent.clear(students);
+    await userEvent.type(students, '28');
+    expect(await screen.findByText('New (28)')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Reason/), 'Two did not join');
+    await userEvent.click(screen.getByRole('button', { name: 'Save and recalculate' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(await dialog.findByText('₹1,65,200.00')).toBeInTheDocument();
+    expect(sent(calls, 'PATCH').map((c) => c.body)).toEqual([{ quantity: 28, reason: 'Two did not join' }]);
+    expect(sent(calls, 'POST')).toHaveLength(0);
+    await userEvent.click(dialog.getByRole('button', { name: 'No, go back' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Student count log: M1, Batch 1' }));
+    expect(await screen.findByText('Two did not join')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Meera' })).toBeInTheDocument();
+  });
+
+  it('records the payment received against the invoice, in full with one click', async () => {
+    let paid = false;
+    const calls = serve({
+      'GET /auth/me': { data: user },
+      ...settings(false),
+      'GET /invoicing/batches': () => ({
+        data: [course([milestone(1, { status: paid ? 'PAID' : 'GENERATED', blockers: [], amounts: null, invoice: { id: 'i1', invoice_number: 'INV/26-27/0001', invoice_date: '2027-01-01', due_date: '2027-01-31', total_amount: '177000.00', received: paid ? '177000.00' : '0.00', outstanding: paid ? '0.00' : '177000.00' } })])],
+        meta,
+      }),
+      'POST /invoices/i1/payments': () => {
+        paid = true;
+        return { message: 'Payment added' };
+      },
+    });
+    show(<InvoicingGrid />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Payment received: M1, Batch 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Received in full' }));
+    expect(screen.getByText('Full payment: nothing stays outstanding.')).toBeInTheDocument();
+    await screen.findByRole('option', { name: 'NEFT' });
+    await userEvent.selectOptions(screen.getByLabelText(/Payment mode/), 'NEFT');
+    await userEvent.click(screen.getByRole('button', { name: 'Save payment' }));
+    expect(await screen.findByText('Payment added')).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0]!.body).toMatchObject({ amount: '177000.00', payment_mode: 'NEFT' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Payment received/ })).not.toBeInTheDocument());
+  });
+
+  it('only shows the figures to a role that may only look', async () => {
+    serve({ 'GET /auth/me': { data: person('Nisha', 'invoices.view') }, 'GET /invoicing/batches': { data: [course([milestone(1, ready)])], meta } });
+    show(<InvoicingGrid />);
+    expect(await screen.findByText('₹1,77,000.00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generate|Change|Payment/ })).not.toBeInTheDocument();
   });
 });

@@ -21,7 +21,7 @@ export interface Call {
 type Reply = { status?: number; message?: string; data?: unknown; meta?: unknown; error?: unknown };
 type Route = Reply | ((call: Call) => Reply | Promise<Reply>);
 
-export const refused = (status: number, message: string, details?: { field: string; message: string }[]): Reply => ({ status, message, error: { code: 'X', details } });
+export const refused = (status: number, message: string, details?: { field?: string; message: string }[]): Reply => ({ status, message, error: { code: 'X', details } });
 
 export function serve(routes: Record<string, Route>): Call[] {
   const calls: Call[] = [];

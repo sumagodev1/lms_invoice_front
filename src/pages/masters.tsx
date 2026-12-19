@@ -8,7 +8,7 @@ import { Icon, OnOff, PageHead, Ready, useToast } from '../components/ui';
 import { count, duration, label } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureType, Course, Program } from '../types';
+import type { Course, Program } from '../types';
 
 const ACTIVE = { key: 'is_active', label: 'Status', all: 'All', options: [{ value: 'true', label: 'Active' }, { value: 'false', label: 'Switched off' }] };
 const MasterTabs = () => (
@@ -200,73 +200,6 @@ function CourseDialog({ row, programId, onClose, onDone }: { row: Course | null;
         <SelectField form={form} name="duration_unit" label="Duration unit" empty="Choose" options={['DAYS', 'WEEKS', 'MONTHS'].map((value) => ({ value, label: label(value) }))} />
         <TextField form={form} name="sac_code" label="SAC code" inputMode="numeric" maxLength={6} hint="Only when it differs from the SAC code in the settings. Printed on this course's tax invoices." />
         <CheckField form={form} name="is_active" label="Active" hint="A course that is switched off cannot be chosen for new batches." />
-      </div>
-    </FormDialog>
-  );
-}
-
-/* ── Annexure types (PRD §6) ───────────────────────────────────────────────────────────────────────────────────────── */
-export function AnnexuresPage() {
-  const can = useCan();
-  const toast = useToast();
-  const list = useLoad<AnnexureType[]>('/annexure-types');
-  const [edit, setEdit] = useState<AnnexureType | null>(null);
-  return (
-    <>
-      <PageHead title="Annexure Types" sub="The two ways a batch is invoiced. Each type has its own invoice logic, which is part of the module; its milestones are set under Milestones." />
-      <Ready of={list}>
-        {(rows) => (
-          <Table
-            caption="Annexure types"
-            rows={rows}
-            rowKey={(a) => a.id}
-            empty="There are no Annexure types."
-            columns={[
-              { key: 'name', label: 'Annexure', nowrap: true, cell: (a) => (<><b>{a.name}</b><small>{a.code}</small></>) },
-              { key: 'description', label: 'Description', cell: (a) => a.description ?? '–' },
-              { key: 'sets', label: 'Active milestone configurations', num: true, cell: (a) => count(a.active_milestone_sets) },
-              { key: 'batches', label: 'Batches', num: true, cell: (a) => count(a.batches) },
-              { key: 'status', label: 'Status', cell: (a) => <OnOff on={a.is_active} /> },
-              ...(can('annexure_config.configure')
-                ? [
-                    {
-                      key: 'act',
-                      label: 'Actions',
-                      cell: (a: AnnexureType) => (
-                        <button type="button" className="btn ghost sm" onClick={() => setEdit(a)}>
-                          Edit
-                        </button>
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-      </Ready>
-      {edit ? (
-        <AnnexureDialog
-          row={edit}
-          onClose={() => setEdit(null)}
-          onDone={(m) => {
-            toast(m);
-            list.reload();
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function AnnexureDialog({ row, onClose, onDone }: { row: AnnexureType; onClose: () => void; onDone: (m: string) => void }) {
-  const form = useForm({ name: row.name, description: row.description ?? '', is_active: row.is_active });
-  const v = form.values;
-  return (
-    <FormDialog title={`Edit ${row.name}`} form={form} onClose={onClose} save={async () => onDone((await api.patch(`/annexure-types/${row.id}`, { name: v.name, description: orNull(v.description), is_active: v.is_active })).message)}>
-      <div className="form-grid">
-        <TextField form={form} name="name" label="Name" required wide maxLength={80} />
-        <TextField form={form} name="description" label="Description" wide rows={3} maxLength={1000} />
-        <CheckField form={form} name="is_active" label="Active" hint="A type that is switched off cannot be chosen for new batches. Batches that already use it go on." />
       </div>
     </FormDialog>
   );

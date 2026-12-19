@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useCount } from '../hooks';
 import { allows, useSession } from '../session';
 import type { Permission } from '../types';
 import { Icon, type IconName } from './ui';
@@ -12,6 +13,8 @@ interface Item {
   end?: boolean;
   /* Other addresses that belong to this entry. */
   also?: string[];
+  /* What waits there is counted beside it. */
+  counted?: 'lobby';
 }
 /* The module's navigation (PRD §3.3, §4.4, §8.1): each entry for those whose role includes it. */
 const NAV: { title: string; items: Item[] }[] = [
@@ -26,8 +29,9 @@ const NAV: { title: string; items: Item[] }[] = [
   {
     title: 'Invoicing',
     items: [
+      { to: '/invoicing/batches', label: 'Course Invoicing', icon: 'grid', any: ['invoices.view'], also: ['/invoicing/milestones'] },
+      { to: '/lobby', label: 'Started Courses', icon: 'inbox', any: ['batches.view'], counted: 'lobby' },
       { to: '/batches', label: 'Batch Management', icon: 'batches', any: ['batches.view'] },
-      { to: '/invoicing/batches', label: 'Batch-wise Invoicing', icon: 'grid', any: ['invoices.view'], also: ['/invoicing/milestones'] },
       { to: '/purchase-orders', label: 'Purchase Orders', icon: 'po', any: ['purchase_orders.view'] },
       { to: '/invoices', label: 'Invoices', icon: 'invoice', any: ['invoices.view'] },
       { to: '/payments', label: 'Payments', icon: 'payment', any: ['payments.view_history'] },
@@ -76,6 +80,8 @@ export function Layout() {
     }
   });
   useEffect(() => setOpen(false), [pathname]);
+  const unread = useCount(user ? '/notifications/unread' : null, pathname);
+  const counts = { lobby: useCount(user && allows(user, 'batches.view') ? '/lobby/count' : null, pathname) };
   useEffect(() => {
     if (!open) return undefined;
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
@@ -109,6 +115,10 @@ export function Layout() {
           <span>Purchase Orders, Invoicing and Payments</span>
         </div>
         <div className="topbar-user">
+          <Link className="bell" to="/notifications" aria-label={unread ? `Notifications, ${unread} not read` : 'Notifications'} title="Notifications">
+            <Icon name="bell" size={20} />
+            {unread ? <span aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
+          </Link>
           <Link className="who" to="/account" title="Your account">
             <span className="avatar" aria-hidden="true">
               {initials(user.name)}
@@ -139,6 +149,12 @@ export function Layout() {
                   >
                     <Icon name={i.icon} />
                     <span>{i.label}</span>
+                    {i.counted && counts[i.counted] ? (
+                      <b className="nav-count">
+                        <span className="sr-only">: </span>
+                        {counts[i.counted]} <span className="sr-only">waiting</span>
+                      </b>
+                    ) : null}
                   </NavLink>
                 ))}
               </div>

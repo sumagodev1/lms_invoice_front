@@ -1,94 +1,143 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
 import { PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { ConfirmDialog, FormDialog, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
-import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
+import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, inr, label, pct } from '../format';
-import { useFilters, useLoad, useSettled } from '../hooks';
+import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
-import type { GridBatch, GridMilestone, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
+import type { GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
 import { StillNeeded } from './batches';
 import { InvoiceTable } from './invoices';
 import { AddPayment, PaymentTable } from './payments';
 
 const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'NOT_ELIGIBLE', 'CANCELLED'];
 
-/* ── The batch-wise grid with one column per milestone (PRD §8.2–8.5) ──────────────────────────────────────────────── */
+/*
+ * The table of the invoicing user: a row per course that runs, its start and end date, and a column per milestone (PRD §8.2–8.5; as
+ * many as the Annexures have). Each milestone says what its invoice will be, for how many students, and has its buttons:
+ * generate (on when the milestone is reached), then payment received. A student count is changed right there (§9); who changed
+ * it is kept and shown.
+ */
+type GridMeta = { page: number; limit: number; total: number; totalPages: number; max_milestones: number; totals: GridTotals };
+type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf'; b: GridBatch; m: GridMilestone; /* Opened from the generate dialog: go back to it. */ back?: boolean };
 export function InvoicingGrid() {
   const can = useCan();
   const toast = useToast();
   const filters = useFilters(['search', 'program_id', 'course_id', 'annexure_type_id', 'milestone_status']);
-  const list = useLoad<GridBatch[], { page: number; limit: number; total: number; totalPages: number; max_milestones: number }>('/invoicing/batches', { ...filters.values, page: filters.page });
-  const [generate, setGenerate] = useState<{ b: GridBatch; m: GridMilestone } | null>(null);
+  const list = useLoad<GridBatch[], GridMeta>('/invoicing/batches', { ...filters.values, page: filters.page });
+  const [dialog, setDialog] = useState<GridDialog | null>(null);
   const [pdf, setPdf] = useState<{ id: string; invoice_number: string } | null>(null);
+  useEveryMinute(list.reload, !dialog && !pdf);
+  const done = (message: string) => {
+    toast(message);
+    list.reload();
+    countsChanged();
+  };
+  const close = () => setDialog((d) => (d?.back ? { ...d, is: 'generate', back: false } : null));
+  const what = dialog ? `${dialog.m.code} of ${dialog.b.course_name}, ${dialog.b.name}` : '';
   return (
     <>
-      <PageHead title="Batch-wise Invoicing" sub="Each batch with its own milestones. A milestone can be invoiced when it is due and everything it needs is approved." />
+      <PageHead title="Course Invoicing" sub="Each course with its milestones. Generate invoice is on as soon as a milestone is reached; its amount follows the student count." />
       <FilterBar
         filters={filters}
         show={['search', 'program_id', 'course_id', 'annexure_type_id']}
-        searchLabel="Search batch or course"
+        searchLabel="Search course, batch or centre"
         extra={[{ key: 'milestone_status', label: 'Milestone status', all: 'Any status', options: STATUSES.map((value) => ({ value, label: label(value) })) }]}
       />
       <Ready of={list}>
         {(rows, meta) => {
           const columns: Column<GridBatch>[] = [
             {
-              key: 'batch',
-              label: 'Batch',
+              key: 'course',
+              label: 'Course name',
               cell: (b) => (
                 <>
-                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.name}</Link> : <b>{b.name}</b>}
-                  <small>{b.course_name}</small>
-                  <small>{b.program_name}</small>
+                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.course_name}</Link> : <b>{b.course_name}</b>}
+                  <small>{b.name}</small>
+                  <small>{[b.centre_name, b.annexure_name].filter(Boolean).join(', ')}</small>
+                  {b.status === 'CANCELLED' ? <Badge status="CANCELLED" /> : null}
                   <small className="on-phone">
-                    {b.annexure_name}, {date(b.start_date)} to {date(b.end_date)}, {count(b.batch_quantity)} students
+                    {date(b.start_date)} to {date(b.end_date)}
                   </small>
                 </>
               ),
             },
-            { key: 'annexure', label: 'Annexure', nowrap: true, wide: true, cell: (b) => (<>{b.annexure_name}{b.status === 'CANCELLED' ? <small><Badge status="CANCELLED" /></small> : null}</>) },
-            { key: 'dates', label: 'Start and end', nowrap: true, wide: true, cell: (b) => (<>{date(b.start_date)}<small>{date(b.end_date)}</small></>) },
-            { key: 'quantity', label: 'Quantity', num: true, wide: true, cell: (b) => (<>{count(b.batch_quantity)}{b.approved_quantity !== null ? <small>{count(b.approved_quantity)} approved</small> : null}</>) },
+            { key: 'start', label: 'Start date', nowrap: true, wide: true, cell: (b) => date(b.start_date) },
+            { key: 'end', label: 'End date', nowrap: true, wide: true, cell: (b) => date(b.end_date) },
             ...Array.from({ length: meta?.max_milestones ?? 0 }, (_, i): Column<GridBatch> => ({
               key: `m${i}`,
               label: `Milestone ${i + 1}`,
               cell: (b) => {
                 const m = b.milestones[i];
-                return m ? <MilestoneCell b={b} m={m} onGenerate={() => setGenerate({ b, m })} onPdf={() => m.invoice && setPdf(m.invoice)} /> : <span className="muted">No milestone</span>;
+                return m ? <MilestoneCell b={b} m={m} open={(is) => (is === 'pdf' ? m.invoice && setPdf(m.invoice) : setDialog({ is, b, m }))} /> : <span className="muted">No milestone</span>;
               },
             })),
           ];
           return (
             <>
-              <Table caption="Batch-wise invoicing" pin columns={columns} rows={rows} rowKey={(b) => b.id} dim={(b) => b.status === 'CANCELLED'} empty={filters.active ? 'No batch matches these filters.' : 'No approved batch has milestones yet.'} />
+              {meta?.totals ? <Totals t={meta.totals} /> : null}
+              <Table caption="Courses with their milestones" pin columns={columns} rows={rows} rowKey={(b) => b.id} dim={(b) => b.status === 'CANCELLED'} empty={filters.active ? 'No course matches these filters.' : 'No course has milestones yet. A course that has started appears here as soon as its Annexure and fee are set.'} />
               <Pager meta={meta} onPage={filters.setPage} />
             </>
           );
         }}
       </Ready>
-      {generate ? (
+      {dialog?.is === 'generate' ? (
         <GenerateDialog
-          milestoneId={generate.m.id}
-          title={`${generate.m.code} of ${generate.b.name}`}
-          onClose={() => setGenerate(null)}
+          milestoneId={dialog.m.id}
+          title={what}
+          onClose={close}
+          onCount={() => setDialog({ ...dialog, is: 'count', back: true })}
           onDone={(message, invoice) => {
-            toast(message);
-            list.reload();
+            done(message);
             if (can('invoices.download')) setPdf(invoice);
           }}
         />
       ) : null}
+      {dialog?.is === 'count' ? <QuantityDialog milestoneId={dialog.m.id} title={what} onClose={close} onDone={done} /> : null}
+      {dialog?.is === 'log' ? <QuantityLog milestoneId={dialog.m.id} title={what} onClose={close} /> : null}
+      {dialog?.is === 'payment' && dialog.m.invoice ? <AddPayment invoice={dialog.m.invoice} onClose={close} onDone={done} /> : null}
       {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
     </>
   );
 }
 
-function MilestoneCell({ b, m, onGenerate, onPdf }: { b: GridBatch; m: GridMilestone; onGenerate: () => void; onPdf: () => void }) {
+/* Over every course of the filter, also those on other pages. */
+const Totals = ({ t }: { t: GridTotals }) => (
+  <div className="tiles" aria-label="Totals of the courses shown" role="group">
+    {(
+      [
+        ['Ready to generate', count(t.ready)],
+        ['Invoiced', inr(t.invoiced)],
+        ['Received', inr(t.received)],
+        ['Receivable', inr(t.receivable)],
+        ['Of it overdue', inr(t.overdue)],
+      ] as const
+    ).map(([name, value]) => (
+      <div key={name} className={name === 'Of it overdue' && t.overdue !== '0.00' ? 'tile bad' : 'tile'}>
+        <span>{name}</span>
+        <b>{value}</b>
+      </div>
+    ))}
+  </div>
+);
+
+const students = (n: number) => `${count(n)} ${n === 1 ? 'student' : 'students'}`;
+
+function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (is: GridDialog['is']) => void }) {
   const can = useCan();
+  const why = useId();
+  const of = `${m.code}, ${b.name}`;
+  const change = m.quantity_change;
+  const log = change ? (
+    <button type="button" className="link-btn log" onClick={() => open('log')} aria-label={`Student count log: ${of}`}>
+      {count(change.previous_quantity)} → {count(change.new_quantity)} by {change.changed_by_name}, {dateTime(change.changed_at)}
+    </button>
+  ) : null;
   return (
     <div className={`ms ${m.status}`}>
       <div className="ms-top">
@@ -99,36 +148,73 @@ function MilestoneCell({ b, m, onGenerate, onPdf }: { b: GridBatch; m: GridMiles
         </Link>
         <Badge status={m.status} />
       </div>
-      <p>{m.name}</p>
+      <p>
+        {m.name}
+        {m.invoice || !m.expected_date ? null : `, ${date(m.expected_date)}`}
+      </p>
       {m.invoice ? (
         <>
-          <p>
-            {m.invoice.invoice_number}
+          <p className="ms-sum">
+            <b>{inr(m.invoice.total_amount)}</b>
             <br />
-            {inr(m.invoice.total_amount)}
-            {m.status !== 'PAID' ? `, ${inr(m.invoice.outstanding)} open` : ''}
+            {students(m.invoice_quantity)}
           </p>
-          {can('invoices.download') ? (
-            <button type="button" className="btn ghost sm" onClick={onPdf}>
-              View invoice
-            </button>
-          ) : null}
+          {log}
+          <p>{m.invoice.invoice_number}</p>
+          <p>
+            Received {inr(m.invoice.received)}
+            <br />
+            Receivable <b>{inr(m.invoice.outstanding)}</b>
+          </p>
+          <div className="ms-acts">
+            {Number(m.invoice.outstanding) > 0 && can('payments.add') ? (
+              <button type="button" className="btn sm" onClick={() => open('payment')} aria-label={`Payment received: ${of}`}>
+                Payment received
+              </button>
+            ) : null}
+            {can('invoices.download') ? (
+              <button type="button" className="btn ghost sm" onClick={() => open('pdf')} aria-label={`View invoice: ${of}`}>
+                View invoice
+              </button>
+            ) : null}
+          </div>
         </>
       ) : m.not_eligible_reason ? (
         <p>{m.not_eligible_reason}</p>
       ) : (
         <>
-          <p>
-            Expected {date(m.expected_date)}, {count(m.invoice_quantity)} {m.invoice_quantity === 1 ? 'student' : 'students'}
+          <p className="ms-sum">
+            {m.amounts ? (
+              <>
+                <b>{inr(m.amounts.total)}</b>
+                <br />
+              </>
+            ) : null}
+            {students(m.invoice_quantity)}{' '}
+            {b.status === 'APPROVED' && can('invoices.update_quantity') ? (
+              <button type="button" className="link-btn" onClick={() => open('count')} aria-label={`Change the student count: ${of}`}>
+                Change
+              </button>
+            ) : null}
           </p>
-          {m.can_generate && can('invoices.generate') ? (
-            <button type="button" className="btn sm" onClick={onGenerate}>
+          {log}
+          {b.status === 'APPROVED' && can('invoices.generate') ? (
+            <button type="button" className="btn sm" onClick={() => open('generate')} disabled={!m.can_generate} aria-label={`Generate invoice: ${of}`} aria-describedby={m.can_generate ? undefined : why}>
               Generate invoice
             </button>
-          ) : m.status === 'DUE' && m.blockers.length ? (
-            <p title={m.blockers.join('\n')}>
+          ) : null}
+          {!m.can_generate && m.blockers.length ? (
+            <p id={why} className="ms-why" title={m.blockers.join('\n')}>
               {m.blockers[0]}
               {m.blockers.length > 1 ? ` and ${m.blockers.length - 1} more` : ''}
+              {m.status === 'DUE' && can('batches.view') && can('verifications.create') ? (
+                <>
+                  {'. '}
+                  <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Verifications of ${b.name}`}>
+                    Verifications
+                  </Link>
+                </>
+              ) : null}
             </p>
           ) : null}
         </>
@@ -137,17 +223,33 @@ function MilestoneCell({ b, m, onGenerate, onPdf }: { b: GridBatch; m: GridMiles
   );
 }
 
+/* Who changed the student count of a milestone, when, why, and what it did to the amount (PRD §9.4). */
+function QuantityLog({ milestoneId, title, onClose }: { milestoneId: string; title: string; onClose: () => void }) {
+  const log = useLoad<QuantityChange[]>(`/batch-milestones/${milestoneId}/quantity-history`);
+  return (
+    <Modal title={`Student count log: ${title}`} onClose={onClose} size="wide">
+      <Ready of={log}>{(rows) => <QuantityHistory rows={rows} />}</Ready>
+    </Modal>
+  );
+}
+
 /* Shows what the invoice will say before it is issued: an issued invoice is never changed. */
-export function GenerateDialog({ milestoneId, title, onClose, onDone }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
+export function GenerateDialog({ milestoneId, title, onClose, onDone, onCount }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void; onCount?: () => void }) {
+  const can = useCan();
   const details = useLoad<MilestoneDetails>(`/batch-milestones/${milestoneId}/details`);
   const d = details.data;
   return (
     <ConfirmDialog
       title={`Generate the invoice for ${title}?`}
       yes="Generate invoice"
+      ready={!!d}
       onClose={onClose}
       save={async () => {
-        const r = await api.post<Invoice>(`/batch-milestones/${milestoneId}/invoices`);
+        /* With the total on screen: if someone changed the count meanwhile, nothing is issued and the new amount is shown. */
+        const r = await api.post<Invoice>(`/batch-milestones/${milestoneId}/invoices`, { expected_total: d!.amounts.total }).catch((e: unknown) => {
+          details.reload();
+          throw e;
+        });
         onDone(`${r.message}: ${r.data.invoice_number}`, r.data);
       }}
     >
@@ -160,7 +262,14 @@ export function GenerateDialog({ milestoneId, title, onClose, onDone }: { milest
                 <td>{pct(d.milestone.percentage)}</td>
               </tr>
               <tr>
-                <td>Invoice quantity</td>
+                <td>
+                  Students{' '}
+                  {onCount && can('invoices.update_quantity') ? (
+                    <button type="button" className="link-btn" onClick={onCount}>
+                      Change the count
+                    </button>
+                  ) : null}
+                </td>
                 <td>{count(d.quantities.invoice)}</td>
               </tr>
               <tr>
@@ -221,7 +330,7 @@ export function MilestonePage() {
             <PageHead
               title={`${m.code}: ${m.name}`}
               sub={`${d.batch.name}, ${d.course.name}, ${d.program.name}`}
-              back={{ to: `/invoicing/batches?search=${encodeURIComponent(d.batch.name)}`, label: 'Batch-wise invoicing' }}
+              back={{ to: `/invoicing/batches?search=${encodeURIComponent(d.batch.name)}`, label: 'Course invoicing' }}
               actions={
                 <>
                   <Badge status={m.status} />
@@ -267,7 +376,7 @@ export function MilestonePage() {
                   actions={
                     !inv && d.batch.status === 'APPROVED' && m.status !== 'NOT_ELIGIBLE' && can('invoices.update_quantity') ? (
                       <button type="button" className="btn ghost sm" onClick={() => setDialog('quantity')}>
-                        Change invoice quantity
+                        Change student count
                       </button>
                     ) : null
                   }
@@ -275,8 +384,8 @@ export function MilestonePage() {
                   <Details
                     items={[
                       ['Batch quantity', count(d.quantities.original)],
-                      ['Approved candidates', count(d.quantities.approved)],
-                      ['Invoice quantity', `${count(d.quantities.invoice)}${d.quantities.source === 'DEFAULT' ? '' : ' (changed by hand)'}`],
+                      ['Approved candidates', `${count(d.quantities.approved)}${d.quantities.students_from ? ` (from ${d.quantities.students_from})` : ''}`],
+                      ['Students to invoice', `${count(d.quantities.invoice)}${d.quantities.source === 'DEFAULT' ? '' : ' (changed by hand)'}`],
                     ]}
                   />
                 </Card>
@@ -349,12 +458,12 @@ export function MilestonePage() {
               </Card>
             ) : null}
             {d.quantity_history.length ? (
-              <Card title="Quantity changes" flush>
+              <Card title="Student count log" flush>
                 <QuantityHistory rows={d.quantity_history} />
               </Card>
             ) : null}
-            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
-            {dialog === 'quantity' ? <QuantityDialog d={d} onClose={close} onDone={done} /> : null}
+            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} onCount={() => setDialog('quantity')} /> : null}
+            {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
             {dialog === 'payment' && inv ? <AddPayment invoice={inv} onClose={close} onDone={done} /> : null}
             {dialog === 'pdf' && inv ? <PdfDialog title={`Tax invoice ${inv.invoice_number}`} path={`/invoices/${inv.id}/download`} query={{ inline: true }} onClose={close} /> : null}
           </>
@@ -364,8 +473,17 @@ export function MilestonePage() {
   );
 }
 
-/* A new invoice quantity with its new amounts, worked out by the server as it is typed (PRD §9.4). */
-function QuantityDialog({ d, onClose, onDone }: { d: MilestoneDetails; onClose: () => void; onDone: (message: string) => void }) {
+/* A new student count with its new amounts, worked out by the server as it is typed (PRD §9.3). Only the count is changed. */
+function QuantityDialog({ milestoneId, title, onClose, onDone }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string) => void }) {
+  const details = useLoad<MilestoneDetails>(`/batch-milestones/${milestoneId}/details`);
+  if (details.data) return <QuantityForm d={details.data} title={title} onClose={onClose} onDone={onDone} />;
+  return (
+    <Modal title={`Student count for ${title}`} onClose={onClose}>
+      <Ready of={details}>{() => null}</Ready>
+    </Modal>
+  );
+}
+function QuantityForm({ d, title, onClose, onDone }: { d: MilestoneDetails; title: string; onClose: () => void; onDone: (message: string) => void }) {
   const can = useCan();
   const form = useForm({ quantity: String(d.quantities.invoice), reason: '' });
   const typed = useSettled(form.values.quantity.trim(), 250);
@@ -389,9 +507,9 @@ function QuantityDialog({ d, onClose, onDone }: { d: MilestoneDetails; onClose: 
   const over = p?.exceeds_limit ?? false;
   return (
     <FormDialog
-      title={`Invoice quantity of ${d.milestone.code}, ${d.batch.name}`}
+      title={`Student count for ${title}`}
       form={form}
-      saveLabel="Change quantity"
+      saveLabel="Save and recalculate"
       onClose={onClose}
       check={(v) => {
         const wrong: Record<string, string> = {};
@@ -402,9 +520,9 @@ function QuantityDialog({ d, onClose, onDone }: { d: MilestoneDetails; onClose: 
       save={async () => onDone((await api.patch(`/batch-milestones/${d.milestone.id}/invoice-quantity`, { quantity: Number(form.values.quantity.trim()), reason: form.values.reason })).message)}
     >
       <div className="form-grid">
-        <TextField form={form} name="quantity" label="Invoice quantity" inputMode="numeric" required hint={`Now ${count(d.quantities.invoice)}. The batch allows up to ${count(d.quantities.limit)}.`} />
+        <TextField form={form} name="quantity" label="Students to invoice" inputMode="numeric" required hint={`Now ${count(d.quantities.invoice)}. ${d.quantities.students_from && d.quantities.approved ? `${d.quantities.students_from} has ${count(d.quantities.approved)} students in this batch; this changes only this invoice.` : `The batch allows up to ${count(d.quantities.limit)}.`}`} />
         <div />
-        <TextField form={form} name="reason" label="Reason" rows={2} required wide maxLength={1000} />
+        <TextField form={form} name="reason" label="Reason" rows={2} required wide maxLength={1000} hint="Kept in the log with your name, the time and the amounts." />
       </div>
       {over ? (
         <div style={{ marginTop: 14 }}>
@@ -449,14 +567,14 @@ function QuantityDialog({ d, onClose, onDone }: { d: MilestoneDetails; onClose: 
 
 export const QuantityHistory = ({ rows, withCode }: { rows: QuantityChange[]; withCode?: boolean }) => (
   <Table
-    caption="Quantity changes"
+    caption="Student count changes"
     rows={rows}
     rowKey={(q) => String(q.id)}
-    empty="The invoice quantity was never changed."
+    empty="The student count was never changed."
     columns={[
       { key: 'when', label: 'When', nowrap: true, cell: (q) => dateTime(q.changed_at) },
       ...(withCode ? [{ key: 'code', label: 'Milestone', cell: (q: QuantityChange) => q.milestone_code ?? '–' }] : []),
-      { key: 'quantity', label: 'Quantity', num: true, cell: (q) => `${count(q.previous_quantity)} → ${count(q.new_quantity)}` },
+      { key: 'quantity', label: 'Students', num: true, cell: (q) => `${count(q.previous_quantity)} → ${count(q.new_quantity)}` },
       { key: 'before', label: 'Previous total', num: true, cell: (q) => inr(q.previous_total) },
       { key: 'after', label: 'New total', num: true, cell: (q) => inr(q.new_total) },
       { key: 'reason', label: 'Reason', cell: (q) => (<>{q.reason}{q.exceeds_limit ? <small>Above what the batch allows</small> : null}</>) },

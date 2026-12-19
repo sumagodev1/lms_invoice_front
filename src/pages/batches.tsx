@@ -138,6 +138,11 @@ export function BatchPage() {
               Cancelled on {dateTime(b.cancelled_at)}. Reason: {b.cancel_reason}
             </Notice>
           ) : null}
+          {b.status === 'DRAFT' && b.source === 'API' ? (
+            <Notice tone="info">
+              This batch came from the other system and waits for its configuration. <Link to="/lobby">See what is missing</Link>
+            </Notice>
+          ) : null}
           {b.status === 'APPROVED' && !b.snapshot ? (
             <Notice tone="warn">
               The milestones of this batch are not created yet: {b.terms_problem ?? 'its configuration is missing'}.{' '}
@@ -324,15 +329,18 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
             ['Course', b.course_name],
             ['Annexure', b.annexure_name],
             ['Batch quantity', `${count(b.batch_quantity)}${own('batch_quantity')}`],
-            ['Approved candidates', `${count(b.approved_quantity)}${own('approved_quantity')}`],
+            ['Approved candidates', `${count(b.approved_quantity)}${b.students_from ? ` (kept in ${b.students_from})` : own('approved_quantity')}`],
             ['Start date', `${date(b.start_date)}${own('start_date')}`],
             ['End date', `${date(b.end_date)}${own('end_date')}`],
             ['Client (Bill To)', b.client_name ?? 'The default client'],
             ['Client PO number', b.client_po_number],
             ['Client PO line item', b.client_po_line_item],
-            ['Source', b.source === 'API' ? `API (id ${b.external_id})` : 'Entered by hand'],
+            ['Source', b.source === 'API' ? `API (${b.external_code ?? `id ${b.external_id}`})` : 'Entered by hand'],
+            b.centre_name ? ['Centre', [b.centre_name, b.district_name].filter(Boolean).join(', ')] : null,
+            b.external_started_at ? ['Started in the other system', dateTime(b.external_started_at)] : null,
+            b.external_ended_at ? ['Ended in the other system', dateTime(b.external_ended_at)] : null,
             b.last_synced_at ? ['Last synchronized', dateTime(b.last_synced_at)] : null,
-            b.approved_at ? ['Approved', `${dateTime(b.approved_at)} by ${b.approved_by_name ?? '–'}`] : null,
+            b.approved_at ? ['Approved', `${dateTime(b.approved_at)} ${b.approved_by_name ? `by ${b.approved_by_name}` : 'by the system, when it started'}`] : null,
             b.remarks ? ['Remarks', b.remarks] : null,
           ]}
         />
@@ -610,11 +618,11 @@ function BatchForm({ batch }: { batch?: Batch }) {
       >
         <div className="form-grid">
           <SelectField form={form} name="program_id" label="Program" required empty="Choose a program" disabled={approved} options={pick(programs.data, v.program_id)} onPick={() => form.set('course_id', '')} />
-          <SelectField form={form} name="course_id" label="Course" required empty={v.program_id ? 'Choose a course' : 'Choose the program first'} disabled={approved || !v.program_id} options={pick(courses.data, v.course_id)} />
+          <SelectField form={form} name="course_id" label="Course" required empty={v.program_id ? 'Choose a course' : 'Choose the program first'} disabled={approved || !v.program_id} options={pick(courses.data, v.course_id)} onPick={(c) => { const its = courses.data?.find((x) => x.id === c)?.annexures ?? []; if (its.length === 1) form.set('annexure_type_id', its[0]!.id); }} />
           <TextField form={form} name="name" label="Batch name" required maxLength={200} />
-          <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={approved} options={pick(annexures.data, v.annexure_type_id)} hint="Decides the milestones and the invoice of the batch." />
+          <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={approved} options={pick(annexures.data, v.annexure_type_id)} hint="Decides the milestones and the invoice of the batch. Filled in when the course has one." />
           <TextField form={form} name="batch_quantity" label="Batch quantity" required inputMode="numeric" disabled={approved} />
-          <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" hint="When known. Not more than the batch quantity." />
+          <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" disabled={!!batch?.students_from} hint={batch?.students_from ? `Kept in ${batch.students_from}: a change there comes here by itself. The count of one invoice is changed in Course Invoicing.` : 'When known. Not more than the batch quantity.'} />
           <TextField form={form} name="start_date" label="Start date" type="date" required />
           <TextField form={form} name="end_date" label="End date" type="date" required />
           <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />

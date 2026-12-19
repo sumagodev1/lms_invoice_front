@@ -5,7 +5,7 @@ import { CheckField, ConfirmDialog, Field, FormBox, orNull, SelectField, TextFie
 import { valueText } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Modal, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
-import { count, dateTime, fieldLabel, label } from '../format';
+import { count, dateTime, fieldLabel, label, today } from '../format';
 import { useAction, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { ApiConfig, SyncLog } from '../types';
@@ -36,7 +36,7 @@ export function ApiList() {
             empty="No API is connected. Batches can still be entered by hand."
             columns={[
               { key: 'name', label: 'Connection', cell: (c) => (<><Link to={`/config/api/${c.id}`}>{c.name}</Link><small>{c.base_url}</small></>) },
-              { key: 'every', label: 'Runs', cell: (c) => (c.is_enabled && c.sync_frequency_minutes ? `Every ${c.sync_frequency_minutes} minutes` : 'Only by hand') },
+              { key: 'every', label: 'Runs', cell: (c) => (c.is_enabled && c.sync_frequency_minutes ? (c.sync_frequency_minutes === 1 ? 'Every minute' : `Every ${c.sync_frequency_minutes} minutes`) : 'Only by hand') },
               { key: 'on', label: 'Status', cell: (c) => <OnOff on={c.is_enabled} yes="On" /> },
               { key: 'last', label: 'Last call', cell: (c) => (<>{c.last_status ? <Badge status={c.last_status} /> : '–'}<small>{dateTime(c.last_checked_at)}</small></>) },
               { key: 'synced', label: 'Last synchronized', nowrap: true, cell: (c) => dateTime(c.last_synced_at) },
@@ -60,6 +60,7 @@ const EMPTY = {
   date_format: 'YYYY-MM-DD',
   sync_frequency_minutes: '',
   timeout_s: '15',
+  auto_start: false,
   is_enabled: false,
   request_params: [] as { name: string; value: string }[],
   field_mapping: {} as Record<string, string>,
@@ -82,11 +83,23 @@ const toForm = (c: ApiConfig): Values => ({
   date_format: c.date_format,
   sync_frequency_minutes: String(c.sync_frequency_minutes ?? ''),
   timeout_s: String(c.timeout_ms / 1000),
+  auto_start: c.auto_start,
   is_enabled: c.is_enabled,
   request_params: Object.entries(c.request_params).map(([name, v]) => ({ name, value: String(v ?? '') })),
   field_mapping: { ...c.field_mapping },
 });
-const MAP: Record<string, string> = { external_id: 'Batch id in the API', name: 'Batch name', program_external_id: 'Program id in the API', course_external_id: 'Course id in the API' };
+const MAP: Record<string, string> = {
+  external_id: 'Batch id in the API', batch_code: 'Batch code in the API', name: 'Batch name', program_external_id: 'Program id in the API', course_external_id: 'Course id in the API',
+  approved_quantity: 'Approved candidates', started_at: 'Started at (date and time)', ended_at: 'Ended at (date and time)',
+};
+/* What docs/IPP_REQUIREMENT_STARTED_BATCHES.md agrees on: everything but the address and the key. */
+const IPP: Partial<Values> = {
+  name: 'IPP started batches', endpoint: '/ipp/integrations/invoicing/batches', http_method: 'GET', auth_type: 'BEARER', records_path: 'data', date_format: 'YYYY-MM-DD', sync_frequency_minutes: '1', auto_start: true, is_enabled: true,
+  field_mapping: {
+    external_id: 'id', batch_code: 'code', name: 'name', program_code: 'program.code', program_name: 'program.name', course_external_id: 'course.id', course_code: 'course.code', course_name: 'course.name',
+    centre_code: 'centre.code', centre_name: 'centre.name', district_name: 'district.name', batch_quantity: 'size', approved_quantity: 'students', start_date: 'start_date', end_date: 'end_date', started_at: 'started_at', ended_at: 'ended_at',
+  },
+};
 const mapLabel = (k: string) => MAP[k] ?? fieldLabel(k);
 const credentials = (v: Values) =>
   v.auth_type === 'API_KEY_HEADER' && v.key ? { key: v.key } : v.auth_type === 'BEARER' && v.token ? { token: v.token } : v.auth_type === 'BASIC' && (v.username || v.password) ? { username: v.username, password: v.password } : undefined;
@@ -104,6 +117,7 @@ const toBody = (v: Values) => ({
   date_format: v.date_format,
   sync_frequency_minutes: whole(v.sync_frequency_minutes),
   timeout_ms: /^\d+$/.test(v.timeout_s.trim()) ? Number(v.timeout_s) * 1000 : undefined,
+  auto_start: v.auto_start,
   is_enabled: v.is_enabled,
 });
 
@@ -198,7 +212,8 @@ function Fields({ form, disabled, stored, paths }: { form: Form<Values>; disable
       <h3>Schedule</h3>
       <div className="form-grid">
         <CheckField form={form} name="is_enabled" label="Synchronization is on" hint="Needs the batch id in the API to be mapped." disabled={disabled} />
-        <TextField form={form} name="sync_frequency_minutes" label="Every (minutes)" inputMode="numeric" disabled={disabled} hint="At least 5. Empty: only by hand." />
+        <TextField form={form} name="sync_frequency_minutes" label="Every (minutes)" inputMode="numeric" disabled={disabled} hint="At least 1. Empty: only by hand." />
+        <CheckField form={form} name="auto_start" label="Started batches go on by themselves" disabled={disabled} hint="New programs and courses are added. A batch that has started there is approved here without a person as soon as its course has its Annexure and fee; until then it waits under Started Courses." />
       </div>
     </>
   );
@@ -239,6 +254,12 @@ export function ApiNew() {
             </>
           }
         >
+          <Notice tone="info">
+            For the started courses of IPP, every setting is known except the address and the key.{' '}
+            <button type="button" className="link-btn" onClick={() => form.patch({ ...IPP, request_params: [{ name: 'started_from', value: today() }] })}>
+              Fill in the IPP settings
+            </button>
+          </Notice>
           <Fields form={form} stored={false} paths={[]} />
         </FormBox>
       </Card>

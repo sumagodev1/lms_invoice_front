@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { FilterBar } from '../components/filters';
 import { CheckField, FormBox, orNull, SelectField, TextField, useForm, type Form } from '../components/form';
@@ -149,7 +149,8 @@ export function FinancialNew() {
   const toast = useToast();
   const courses = useLoad<Course[]>('/courses', { is_active: true });
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
-  const form = useForm(EMPTY);
+  const [asked] = useSearchParams();
+  const form = useForm({ ...EMPTY, course_id: asked.get('course') ?? '', annexure_type_id: asked.get('annexure') ?? '', effective_from: asked.get('from') || EMPTY.effective_from });
   const { busy, error, run } = useAction();
   const save = () =>
     run(async () => {

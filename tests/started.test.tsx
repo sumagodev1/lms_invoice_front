@@ -1,0 +1,195 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { App } from '../src/App';
+import { token } from '../src/api';
+import { InvoiceSheet } from '../src/components/invoice-sheet';
+import { InvoicePage } from '../src/pages/invoices';
+import { BatchEdit } from '../src/pages/batches';
+import { LobbyPage } from '../src/pages/lobby';
+import { NotificationsPage } from '../src/pages/notifications';
+import type { InvoiceContent } from '../src/types';
+import { person, sent, serve, show } from './server';
+
+const waiting = (over: object = {}) => ({
+  id: 'b1', status: 'DRAFT', name: 'IPP batch 1', program_id: 'p1', program_name: 'Internship Program', course_id: 'c1', course_name: 'Web Development', annexure_type_id: null, annexure_name: null,
+  batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01', end_date: '2027-03-31', external_code: 'IPP-B-0001', external_course: { id: 'x1', code: 'WEB', name: 'Web Development' }, centre_name: 'Sample Centre',
+  district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [], ...over,
+});
+const invoicer = person('Asha', 'batches.view', 'batches.edit', 'financial_config.view', 'financial_config.configure', 'financial_config.activate', 'annexure_config.view', 'masters.view', 'masters.create');
+const item = (sequence: number, name: string, percentage: string, date_method: string, date_value: string | null = null) => ({ sequence, code: `M${sequence}`, name, percentage, date_method, date_value });
+const terms = { id: 's1', annexure_type_id: 'a3', annexure_name: 'Annexure 3', program_id: null, course_id: null, effective_from: '2026-11-13', effective_to: null, status: 'ACTIVE', items: [item(1, 'First day', '50.00', 'START_DATE'), item(2, 'Fifteenth day', '40.00', 'DAYS_FROM_START', '14.00'), item(3, 'Placement', '10.00', 'DAYS_FROM_END', '90.00')] };
+
+describe('the courses that have started', () => {
+  it('say what is missing, and are configured in one step that starts them', async () => {
+    let rows = [waiting(), waiting({ id: 'b2', name: 'IPP batch 2', start_date: '2026-12-20' })];
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': () => ({ data: rows }),
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }, { id: 'a9', name: 'Old one', is_active: false }] },
+      'GET /milestone-configs': { data: [terms] },
+      'POST /financial-configs': { status: 201, data: { id: 'f1' } },
+      'POST /financial-configs/f1/activate': () => {
+        rows = [];
+        return { message: 'Configuration activated. 2 waiting batches started their milestones.' };
+      },
+    });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    /* The fee must cover the earliest batch of the course. */
+    expect(dialog.getByLabelText(/^In force from/)).toHaveValue('2026-12-20');
+    expect(dialog.queryByRole('option', { name: 'Old one' })).not.toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
+    await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
+    const plan = within(await dialog.findByRole('table', { name: 'Payment terms of Annexure 3' }));
+    expect(plan.getByText('40%')).toBeInTheDocument();
+    expect(plan.getByText('14 days after the start date (day 15)')).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
+    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('Configuration activated. 2 waiting batches started their milestones.')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toEqual({
+      course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '10000', pricing_method: 'PER_CANDIDATE', tax_treatment: 'TAXABLE', gst_rate: '18', fee_includes_gst: false, effective_from: '2026-12-20', effective_to: null, bid_reference: null,
+    });
+    expect(await screen.findByText(/^Nothing waits/)).toBeInTheDocument();
+  });
+
+  it('leave no draft behind when the fee cannot be put in force', async () => {
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': { data: [waiting()] },
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
+      'GET /financial-configs': { data: [{ id: 'f0', annexure_type_id: 'a3', effective_from: '2027-02-01' }] },
+      'POST /financial-configs': { status: 201, data: { id: 'f1' } },
+      'POST /financial-configs/f1/activate': { status: 409, message: 'Another version covers these dates' },
+      'DELETE /financial-configs/f1': { message: 'Draft deleted' },
+    });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText(/^Annexure/), 'Annexure 3');
+    expect(await screen.findByText(/has no payment terms in force on 01\/01\/2027/)).toBeInTheDocument();
+    expect(screen.getByText('Until 31/01/2027: from the next day the fee already entered applies.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('Another version covers these dates')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toMatchObject({ effective_to: '2027-01-31' });
+    expect(sent(calls, 'DELETE')).toHaveLength(1);
+  });
+
+  it('ask once which course is meant, or add it as a new one', async () => {
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': { data: [waiting({ course_id: null, course_name: null, needs: [{ code: 'COURSE', text: 'Confirm which course "Web Development" is here' }], suggestions: [{ id: 'c1', name: 'Web Development', code: null, category: null }] })] },
+      'GET /courses': { data: [{ id: 'c1', name: 'Web Development', code: 'WD', category: null }, { id: 'c2', name: 'Data Analysis', code: null, category: null }] },
+      'POST /lobby/b1/course': { message: 'Course confirmed for 1 batch.' },
+    });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm course: IPP batch 1' }));
+    const pick = screen.getByLabelText(/^Course here/);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Web Development · WD' })).toBeInTheDocument());
+    expect(pick).toHaveValue('c1');
+    await userEvent.selectOptions(pick, 'new');
+    expect(screen.getByLabelText('Category')).toHaveValue('Sample Centre');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Course confirmed for 1 batch.')).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ new_course: { name: 'Web Development', category: 'Sample Centre' } });
+  });
+
+  it('only show what waits to someone who may not configure it', async () => {
+    serve({ 'GET /auth/me': { data: person('Ravi', 'batches.view') }, 'GET /lobby': { data: [waiting()] } });
+    show(<LobbyPage />);
+    expect(await screen.findByText('Waits for someone who may do this.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
+  });
+
+  it('wait for the other system when it has not given the number of students; nobody can type it here', async () => {
+    const b = waiting({ approved_quantity: null, students_from: 'IPP', needs: [{ code: 'STUDENTS', text: 'IPP has not given the number of students yet' }], field_sources: {}, conflicts: [] });
+    serve({ 'GET /auth/me': { data: invoicer }, 'GET /lobby': { data: [b] }, 'GET /batches/b1': { data: b } });
+    show(<LobbyPage />);
+    expect(await screen.findByText('IPP has not given the number of students yet')).toBeInTheDocument();
+    expect(screen.getByText('Comes by itself with the next answer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
+  });
+
+  it('keep the number of students of the other system on the batch form', async () => {
+    const b = waiting({ status: 'APPROVED', students_from: 'IPP', annexure_type_id: 'a3', annexure_name: 'Annexure 3', field_sources: { approved_quantity: 'API' }, conflicts: [] });
+    serve({ 'GET /auth/me': { data: invoicer }, 'GET /batches/b1': { data: b } });
+    show(<Routes><Route path="/batches/:id/edit" element={<BatchEdit />} /></Routes>, '/batches/b1/edit');
+    const field = await screen.findByLabelText(/^Approved candidates/);
+    expect(field).toHaveValue('28');
+    expect(field).toBeDisabled();
+    expect(screen.getByText(/^Kept in IPP: a change there comes here by itself/)).toBeInTheDocument();
+  });
+});
+
+describe('notifications', () => {
+  it('are counted in the frame and marked as read', async () => {
+    let unread = 1;
+    const calls = serve({
+      'GET /auth/me': { data: person('Asha', 'batches.view', 'invoices.view') },
+      'GET /notifications/unread': () => ({ data: { unread } }),
+      'GET /lobby/count': { data: { waiting: 3 } },
+      'GET /notifications': () => ({ data: [{ id: 'n1', kind: 'INVOICE_ISSUED', title: 'Invoice INV-1 was issued automatically', body: 'Batch 1', batch_id: 'b1', milestone_id: 'm1', invoice_id: 'i1', created_at: '2027-01-10T04:00:00.000Z', is_read: unread === 0 }], meta: { page: 1, limit: 25, total: 1, totalPages: 1, unread } }),
+      'POST /notifications/read': () => {
+        unread = 0;
+        return { data: { marked: 1, unread: 0 } };
+      },
+    });
+    token.set('t');
+    render(<MemoryRouter initialEntries={['/notifications']}><App /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Notifications, 1 not read' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /^Started Courses ?: ?3 waiting$/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open the invoice: Invoice INV-1 was issued automatically' })).toHaveAttribute('href', '/invoices/i1');
+    await userEvent.click(screen.getByRole('button', { name: /^Mark as read/ }));
+    expect(await screen.findByRole('link', { name: 'Notifications' })).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ ids: ['n1'] });
+  });
+
+  it('say so when there are none', async () => {
+    serve({ 'GET /auth/me': { data: person('Asha') } });
+    show(<NotificationsPage />);
+    expect(await screen.findByText('There are no notifications yet.')).toBeInTheDocument();
+  });
+});
+
+const content: InvoiceContent = {
+  title: 'TAX INVOICE', invoice_number: 'INV/26-27/0001', invoice_date: '2027-01-10', sac_code: '999293',
+  seller: { name: 'Test Vendor Pvt Ltd', address: '1 Test Road, Pune, Maharashtra', state: 'Maharashtra', gstin: '27AAAAA0000A1Z5', pan: 'AAAAA0000A', bank_name: 'Test Bank', bank_account_name: 'Test Vendor Pvt Ltd', bank_account_number: '000000000000', bank_ifsc: 'TEST0000001', bank_branch: 'Test Branch', signatory_name: null, signatory_designation: null },
+  buyer: { name: 'Test Client', billing_address: '2 Test Street, Mumbai', state: 'Maharashtra', state_code: '27', country: 'India', gstin: '27BBBBB1111B1Z5', buyer_name: 'A. Buyer', vendor_code: 'V-1' },
+  po: { number: 'PO-77', line_item: '10' }, financial: { tax_treatment: 'TAXABLE' },
+  line: { description: 'Web Development, first day', quantity: 28, unit_price: '10000.00', pricing_method: 'PER_CANDIDATE', billing_units: null, percentage: '50.00' },
+  tax: { supply_type: 'INTRA_STATE', cgst_rate: '9.00', sgst_rate: '9.00', igst_rate: '0.00', taxable: '140000.00', cgst: '12600.00', sgst: '12600.00', igst: '0.00', gst: '25200.00', total: '165200.00' },
+  amount_in_words: 'One lakh sixty five thousand two hundred rupees only', rate_note: null, terms_and_conditions: null, footer_text: null, replaces: null,
+};
+
+describe('the invoice on its page', () => {
+  it('is laid out as the PDF, with what was stored when it was issued', () => {
+    render(<InvoiceSheet c={content} />);
+    const sheet = within(screen.getByRole('region', { name: 'The tax invoice' }));
+    for (const text of ['TAX INVOICE', 'DATE: 10/01/27', 'INVOICE No. – INV/26-27/0001', 'P.O. No.- PO-77', 'Vendor Code:- V-1', 'BILL TO:', 'GSTIN No. : 27AAAAA0000A1Z5', 'Gst No.- 27BBBBB1111B1Z5', 'Buyer Name :- A. Buyer', 'CGST (9%)', 'SGST (9%)', '(Per Candidate)', '50% of the fee', 'SAC: 999293', '10,000.00', 'TOTAL', '25,200.00', 'In Word- One lakh sixty five thousand two hundred rupees only.', 'IFSC Code: TEST0000001', 'TEST VENDOR PVT LTD', 'Authorised Signatory'])
+      expect(sheet.getByText(text), text).toBeInTheDocument();
+    expect(sheet.getAllByText('1,40,000.00')).toHaveLength(2);
+    expect(sheet.getAllByText('1,65,200.00')).toHaveLength(2);
+    /* The address already names the state. */
+    expect(sheet.queryByText('Maharashtra', { exact: true })).toBeInTheDocument();
+  });
+
+  it('says that the system issued it, to whom it was mailed, and mails it again', async () => {
+    const invoice = {
+      id: 'i1', invoice_number: content.invoice_number, invoice_date: content.invoice_date, due_date: '2027-02-09', status: 'ISSUED', payment_status: 'PAYMENT_PENDING', batch_id: 'b1', batch_name: 'IPP batch 1', program_name: 'Internship Program',
+      course_name: 'Web Development', annexure_name: 'Annexure 3', milestone_id: 'm1', milestone_code: 'M1', milestone_name: 'First day', percentage: '50.00', total_amount: '165200.00', received: '0.00', outstanding: '165200.00', replaces_invoice_id: null,
+      created_at: '2027-01-10T04:00:00.000Z', created_by_name: null, auto_issued: true, content,
+      mails: [{ id: 'x', automatic: true, recipients: ['accounts@example.test'], status: 'FAILED', attempts: 6, last_error: 'Mailbox unavailable', sent_at: null, created_at: '2027-01-10T04:00:00.000Z', created_by_name: null }],
+    };
+    const calls = serve({ 'GET /auth/me': { data: person('Asha', 'invoices.view', 'invoices.generate') }, 'GET /invoices/i1': { data: invoice }, 'POST /invoices/i1/mail': { message: 'The invoice is being mailed to accounts@example.test' } });
+    show(<Routes><Route path="/invoices/:id" element={<InvoicePage />} /></Routes>, '/invoices/i1');
+    expect(await screen.findByText(/10\/01\/2027, 09:30 automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/Last attempt: Mailbox unavailable/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send by mail' }));
+    expect(await screen.findByText('The invoice is being mailed to accounts@example.test')).toBeInTheDocument();
+    expect(sent(calls, 'POST')).toHaveLength(1);
+  });
+});

@@ -88,9 +88,10 @@ const LABELS: Record<string, string> = {
   COMPLETION_CERTIFICATION: 'Completion and certification',
   START_DATE: 'On the batch start date',
   PERCENT_OF_DURATION: 'After a percentage of the duration',
-  DAYS_FROM_START: 'Days from the start date',
+  DAYS_FROM_START: 'Days after the batch start date',
   END_DATE: 'On the batch end date',
-  DAYS_FROM_END: 'Days from the end date',
+  DAYS_FROM_END: 'Days after the batch end date',
+  DAYS_AFTER_PREVIOUS: 'Days after the invoice before it',
   FIXED_DATE: 'On a fixed date',
   NO_FINANCIAL_CONFIG: 'no active financial configuration applies on the start date',
   NO_MILESTONE_CONFIG: 'no active milestone configuration applies on the start date',
@@ -110,6 +111,7 @@ export const label = (code: string | null | undefined): string =>
 const DONE: Record<string, string> = {
   create: 'created', update: 'updated', delete: 'deleted', approve: 'approved', reject: 'rejected', cancel: 'cancelled', generate: 'generated', activate: 'activated', deactivate: 'deactivated',
   add: 'added', reverse: 'reversed', submit: 'submitted', withdraw: 'withdrawn', upload: 'uploaded', remove: 'removed', login: 'signed in', replace: 'corrected',
+  link: 'linked', mail: 'to be mailed', schedule: 'schedule changed',
 };
 const ACRONYM = /\b(gst|cgst|sgst|igst|gstin|po|api|pan|ifsc|url|utr)\b/gi;
 const sentence = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(ACRONYM, (x) => x.toUpperCase());

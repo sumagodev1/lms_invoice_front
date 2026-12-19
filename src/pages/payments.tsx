@@ -47,7 +47,7 @@ function PaymentFields({ form, open }: { form: Form<typeof EMPTY>; open: string 
   return (
     <>
       <div className="form-grid">
-        <TextField form={form} name="amount" label="Amount received (₹)" required inputMode="decimal" maxLength={15} hint={`Outstanding: ${inr(open)}`} />
+        <TextField form={form} name="amount" label="Amount received (₹)" required inputMode="decimal" maxLength={15} hint={<>Receivable: {inr(open)}. {owed !== null && owed > 0n && typed !== owed ? <button type="button" className="link-btn" onClick={() => form.set('amount', open)}>Received in full</button> : null}</>} />
         <TextField form={form} name="payment_date" label="Received on" type="date" required />
         <SelectField form={form} name="payment_mode" label="Payment mode" required empty="Choose" options={(settings.data?.payment_modes ?? []).map((value) => ({ value, label: label(value) }))} />
         <TextField form={form} name="transaction_reference" label="Transaction reference" maxLength={100} hint="UTR, cheque or transaction number." />

@@ -5,10 +5,11 @@ import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { ReasonDialog } from '../components/form';
 import { HistoryTable } from '../components/history';
+import { InvoiceSheet } from '../components/invoice-sheet';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, inr, label, pct } from '../format';
-import { useFilters, useLoad } from '../hooks';
+import { useAction, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { HistoryRow, Invoice, InvoiceFull, Payment } from '../types';
 import { AddPayment, PaymentTable } from './payments';
@@ -101,6 +102,7 @@ export function InvoicePage() {
   const payments = useLoad<{ payments: Payment[] }>(can('payments.view') ? `/invoices/${id}/payments` : null);
   const history = useLoad<{ changes: HistoryRow[] }>(can('invoices.view_history') ? `/invoices/${id}/history` : null);
   const [dialog, setDialog] = useState<'payment' | 'cancel' | 'pdf' | null>(null);
+  const mail = useAction();
   const close = () => setDialog(null);
   const reload = () => {
     invoice.reload();
@@ -154,84 +156,82 @@ export function InvoicePage() {
                 This invoice replaces <Link to={`/invoices/${i.replaces_invoice_id}`}>{c.replaces?.invoice_number ?? 'a cancelled invoice'}</Link>.
               </Notice>
             ) : null}
-            <div className="cols wide-left">
-              <Card title="Invoice">
-                <Details
-                  items={[
-                    ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${i.batch_id}`}>{i.batch_name}</Link> : i.batch_name],
-                    ['Course', i.course_name],
-                    ['Program', i.program_name],
-                    ['Milestone', <Link key="m" to={`/invoicing/milestones/${i.milestone_id}`}>{`${i.milestone_code}: ${i.milestone_name}`}</Link>],
-                    ['Annexure', i.annexure_name],
-                    ['Due date', date(i.due_date)],
-                    ['PO reference', i.po_reference],
-                    ['SAC code', c.sac_code],
-                    ['Created', `${dateTime(i.created_at)} by ${i.created_by_name ?? '–'}`],
-                  ]}
-                />
-                <h3>Description</h3>
-                <p>{c.line.description}</p>
-                <h3>Parties</h3>
-                <Details
-                  items={[
-                    ['Supplier', c.seller.name],
-                    ['Supplier GSTIN', c.seller.gstin],
-                    ['Billed to', c.buyer.name],
-                    ['GSTIN', c.buyer.gstin],
-                  ]}
-                />
-              </Card>
-              <Card title="Amounts">
-                <table className="money-sum">
-                  <tbody>
-                    <tr>
-                      <td>
-                        {count(i.quantity)} × {inr(i.unit_price)} × {pct(i.percentage)}
-                      </td>
-                      <td>{inr(i.taxable_amount)}</td>
-                    </tr>
-                    {i.supply_type === 'INTRA_STATE' ? (
-                      <>
-                        <tr>
-                          <td>CGST {pct(c.tax.cgst_rate)}</td>
-                          <td>{inr(i.cgst_amount)}</td>
-                        </tr>
-                        <tr>
-                          <td>SGST {pct(c.tax.sgst_rate)}</td>
-                          <td>{inr(i.sgst_amount)}</td>
-                        </tr>
-                      </>
-                    ) : i.supply_type === 'INTER_STATE' ? (
+            <div className="cols wide-left invoice">
+              <InvoiceSheet c={c} cancelled={!issued} />
+              <div>
+                <Card title="Payment">
+                  <table className="money-sum">
+                    <tbody>
                       <tr>
-                        <td>IGST {pct(c.tax.igst_rate)}</td>
-                        <td>{inr(i.igst_amount)}</td>
+                        <td>Total amount</td>
+                        <td>{inr(i.total_amount)}</td>
                       </tr>
-                    ) : (
                       <tr>
-                        <td>{label(i.supply_type)}</td>
-                        <td>{inr(i.gst_amount)}</td>
+                        <td>Received</td>
+                        <td>{inr(i.received)}</td>
                       </tr>
-                    )}
-                    <tr className="sum">
-                      <td>Total</td>
-                      <td>{inr(i.total_amount)}</td>
-                    </tr>
-                    <tr>
-                      <td>Received</td>
-                      <td>{inr(i.received)}</td>
-                    </tr>
-                    {issued ? (
-                      <tr className="sum">
-                        <td>Outstanding</td>
-                        <td>{inr(i.outstanding)}</td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
-                <p className="muted small" style={{ marginTop: 10 }}>
-                  {c.amount_in_words}
-                </p>
-              </Card>
+                      {issued ? (
+                        <tr className="sum">
+                          <td>Outstanding</td>
+                          <td>{inr(i.outstanding)}</td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                  <p className="muted small" style={{ marginTop: 10 }}>
+                    Due on {date(i.due_date)}
+                  </p>
+                </Card>
+                <Card title="Belongs to">
+                  <Details
+                    items={[
+                      ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${i.batch_id}`}>{i.batch_name}</Link> : i.batch_name],
+                      ['Milestone', <Link key="m" to={`/invoicing/milestones/${i.milestone_id}`}>{`${i.milestone_code}: ${i.milestone_name}, ${pct(i.percentage)}`}</Link>],
+                      ['Annexure', i.annexure_name],
+                      ['Course', i.course_name],
+                      ['Program', i.program_name],
+                      ['Issued', `${dateTime(i.created_at)} ${i.auto_issued ? 'automatically' : `by ${i.created_by_name ?? '–'}`}`],
+                    ]}
+                  />
+                </Card>
+                <Card
+                  title="Mail"
+                  actions={
+                    issued && can('invoices.generate') ? (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        disabled={mail.busy || i.mails.some((m) => m.status === 'PENDING' || m.status === 'SENDING')}
+                        onClick={() =>
+                          void mail.run(async () => {
+                            toast((await api.post(`/invoices/${i.id}/mail`)).message);
+                            reload();
+                          })
+                        }
+                      >
+                        {i.mails.some((m) => m.status === 'SENT') ? 'Send again' : 'Send by mail'}
+                      </button>
+                    ) : null
+                  }
+                >
+                  {mail.error ? <Notice tone="error">{mail.error.message}</Notice> : null}
+                  {i.mails.length ? (
+                    <ul className="mails">
+                      {i.mails.map((m) => (
+                        <li key={m.id}>
+                          <Badge status={m.status}>{m.status === 'PENDING' ? 'Waiting' : undefined}</Badge> {m.recipients.join(', ')}
+                          <small className="muted">
+                            {m.status === 'SENT' ? dateTime(m.sent_at) : dateTime(m.created_at)}, {m.automatic ? 'automatic' : `by ${m.created_by_name ?? '–'}`}
+                            {m.last_error && m.status !== 'SENT' ? `. Last attempt: ${m.last_error}` : ''}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted small">Not mailed. It goes to the mail IDs set for {i.annexure_name}.</p>
+                  )}
+                </Card>
+              </div>
             </div>
             {can('payments.view') ? (
               <Card title="Payments" sub="Each payment stays as it was recorded; a correction is a reversal and a new payment." flush>

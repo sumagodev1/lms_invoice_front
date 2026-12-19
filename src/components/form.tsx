@@ -250,7 +250,7 @@ export function ReasonDialog({ title, text, label = 'Reason', field = 'reason', 
 }
 
 /* A yes / no question. */
-export function ConfirmDialog({ title, children, yes, danger, onClose, save }: { title: string; children: ReactNode; yes: string; danger?: boolean; onClose: () => void; save: () => Promise<unknown> }) {
+export function ConfirmDialog({ title, children, yes, danger, ready = true, onClose, save }: { title: string; children: ReactNode; yes: string; danger?: boolean; ready?: boolean; onClose: () => void; save: () => Promise<unknown> }) {
   const action = useAction();
   const go = async () => {
     const ok = await action.run(async () => {
@@ -267,7 +267,7 @@ export function ConfirmDialog({ title, children, yes, danger, onClose, save }: {
         <button type="button" className="btn ghost" onClick={onClose} disabled={action.busy} data-autofocus>
           No, go back
         </button>
-        <button type="button" className={danger ? 'btn danger solid' : 'btn'} onClick={() => void go()} disabled={action.busy}>
+        <button type="button" className={danger ? 'btn danger solid' : 'btn'} onClick={() => void go()} disabled={action.busy || !ready}>
           {action.busy ? 'Please wait…' : yes}
         </button>
       </div>

@@ -25,7 +25,8 @@ const entries = async () => within(await screen.findByRole('navigation', { name:
 
 describe('the first page of each role', () => {
   it('follows what the role may do', () => {
-    expect(homeOf(person('Admin', 'management_dashboard.view', 'invoicing_dashboard.view', 'invoices.generate'))).toBe('/invoicing');
+    expect(homeOf(person('Admin', 'management_dashboard.view', 'invoicing_dashboard.view', 'invoices.view', 'invoices.generate'))).toBe('/invoicing/batches');
+    expect(homeOf(person('Payer', 'invoicing_dashboard.view', 'invoices.view', 'payments.add'))).toBe('/invoicing');
     expect(homeOf(person('Management', 'management_dashboard.view', 'invoicing_dashboard.view', 'invoices.view'))).toBe('/dashboard');
     expect(homeOf(payer)).toBe('/invoicing/batches');
     expect(homeOf(person('Nobody'))).toBe('/account');
@@ -94,7 +95,7 @@ describe('what a role sees', () => {
     serve({ 'GET /auth/me': { data: payer } });
     token.set('t');
     open('/payments');
-    expect(await entries()).toEqual(['Batch-wise Invoicing', 'Invoices', 'Payments']);
+    expect(await entries()).toEqual(['Course Invoicing', 'Invoices', 'Payments']);
   });
 
   it('a page of another role is refused in words, and asks the server for nothing', async () => {
@@ -102,7 +103,8 @@ describe('what a role sees', () => {
     token.set('t');
     open('/config/financials');
     expect(await screen.findByRole('heading', { name: 'You do not have access to this page' })).toBeInTheDocument();
-    expect(calls.map((c) => c.path)).toEqual(['/auth/me']);
+    /* Only who they are, and the count of the bell in the frame. */
+    expect(calls.map((c) => c.path)).toEqual(['/auth/me', '/notifications/unread']);
     await waitFor(() => expect(document.title).toBe('No access · SARTHI Invoicing'));
   });
 

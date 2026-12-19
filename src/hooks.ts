@@ -134,6 +134,47 @@ export function useAction() {
   return { busy, error, run, clear: useCallback(() => setError(null), []) };
 }
 
+/*
+ * A count shown in the frame of every page (the bell, the lobby): asked again when the page changes, every minute while the
+ * window is in view, and when something on the page says it changed (countsChanged).
+ */
+const CHANGED = 'sarthi:counts';
+export const countsChanged = () => window.dispatchEvent(new Event(CHANGED));
+export function useCount(path: string | null, at: string): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!path) return undefined;
+    let on = true;
+    const ask = () => {
+      if (document.visibilityState !== 'hidden')
+        api
+          .get<Record<string, number>>(path)
+          .then((r) => on && setN(Object.values(r.data ?? {}).find((v) => typeof v === 'number') ?? 0))
+          .catch(() => undefined);
+    };
+    ask();
+    const t = setInterval(ask, 60_000);
+    window.addEventListener(CHANGED, ask);
+    return () => {
+      on = false;
+      clearInterval(t);
+      window.removeEventListener(CHANGED, ask);
+    };
+  }, [path, at]);
+  return n;
+}
+
+/* Asks for a list again every minute while the window is in view, so what others do (or the date) shows by itself. */
+export function useEveryMinute(work: () => void, on = true) {
+  const latest = useRef(work);
+  latest.current = work;
+  useEffect(() => {
+    if (!on) return undefined;
+    const t = setInterval(() => document.visibilityState !== 'hidden' && latest.current(), 60_000);
+    return () => clearInterval(t);
+  }, [on]);
+}
+
 export function useTitle(title: string | null | undefined) {
   useEffect(() => {
     document.title = title ? `${title} · SARTHI Invoicing` : 'SARTHI Invoicing';

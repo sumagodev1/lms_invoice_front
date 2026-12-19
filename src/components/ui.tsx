@@ -32,6 +32,8 @@ const ICONS = {
   download: ['M12 3v12', 'm7 10 5 5 5-5', 'M4 21h16'],
   check: ['m5 12 5 5L20 7'],
   plus: ['M12 5v14', 'M5 12h14'],
+  bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
+  inbox: ['M22 12h-6l-2 3h-4l-2-3H2', 'M5.5 5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-7z'],
 } as const;
 export type IconName = keyof typeof ICONS;
 export const Icon = ({ name, size = 18 }: { name: IconName; size?: number }) => (
@@ -89,9 +91,10 @@ export function Failure({ error, shown = [] }: { error: ApiError | null; shown?:
   if (!error) return null;
   const all = Object.entries(error.fields());
   const rest = all.filter(([k]) => !shown.includes(k));
+  const general = rest.some(([k]) => k.startsWith('#'));
   return (
     <Notice tone="error">
-      {error.status !== 422 ? error.message : all.length > rest.length ? 'Please correct the fields marked below.' : rest.length ? 'This was not accepted:' : error.message}
+      {error.status !== 422 || general ? error.message : all.length > rest.length ? 'Please correct the fields marked below.' : rest.length ? 'This was not accepted:' : error.message}
       {rest.length ? (
         <ul>
           {rest.map(([k, m]) => (
@@ -143,9 +146,9 @@ export const Details = ({ items }: { items: ([string, ReactNode] | null | false 
 /* ── Status ────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'violet';
 const TONES: Record<string, Tone> = {
-  PAID: 'green', ACTIVE: 'green', APPROVED: 'green', SUCCESS: 'green', ACCEPTED: 'green', OK: 'green', ISSUED: 'green',
-  DUE: 'amber', SUBMITTED: 'amber', PARTIAL: 'amber', OPEN: 'amber', DRAFT: 'amber', UPCOMING: 'violet', EXPECTED_NOT_INVOICED: 'violet',
-  GENERATED: 'blue', PAYMENT_PENDING: 'blue', PARTIALLY_PAID: 'blue', INVOICED_PAYMENT_PENDING: 'blue', RUNNING: 'blue',
+  PAID: 'green', ACTIVE: 'green', APPROVED: 'green', SUCCESS: 'green', ACCEPTED: 'green', OK: 'green', ISSUED: 'green', SENT: 'green',
+  DUE: 'amber', SUBMITTED: 'amber', PARTIAL: 'amber', OPEN: 'amber', DRAFT: 'amber', PENDING: 'amber', UPCOMING: 'violet', EXPECTED_NOT_INVOICED: 'violet',
+  GENERATED: 'blue', PAYMENT_PENDING: 'blue', PARTIALLY_PAID: 'blue', INVOICED_PAYMENT_PENDING: 'blue', RUNNING: 'blue', SENDING: 'blue',
   OVERDUE: 'red', REJECTED: 'red', FAILED: 'red', ERROR: 'red', REVERSED: 'red',
   NOT_DUE: 'grey', NOT_ELIGIBLE: 'grey', CANCELLED: 'grey', INACTIVE: 'grey', WITHDRAWN: 'grey', DISMISSED: 'grey', REVERSAL: 'grey',
 };

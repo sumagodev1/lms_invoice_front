@@ -112,9 +112,11 @@ const HOME: [Permission, string][] = [
   ['users_roles.view', '/users'],
   ['audit.view', '/audit'],
 ];
-/* Those who do the invoicing start on the invoicing dashboard; management starts on theirs. */
+/* Those who issue invoices start on the table of courses and milestones, those who record payments on the invoicing dashboard,
+   and management on theirs. */
 export const homeOf = (user: Profile): string => {
-  if (allows(user, 'invoicing_dashboard.view') && allows(user, 'invoices.generate', 'payments.add')) return '/invoicing';
+  if (allows(user, 'invoices.view') && allows(user, 'invoices.generate')) return '/invoicing/batches';
+  if (allows(user, 'invoicing_dashboard.view') && allows(user, 'payments.add')) return '/invoicing';
   return HOME.find(([p]) => allows(user, p))?.[1] ?? '/account';
 };
 

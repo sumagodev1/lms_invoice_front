@@ -19,7 +19,8 @@ export const token = {
 };
 
 export interface FieldError {
-  field: string;
+  /* Missing for a reason that is not about one field, such as what still stops an invoice. */
+  field?: string;
   message: string;
 }
 
@@ -32,10 +33,12 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
-  /* Field errors by the bare field name: body.content.title → content.title. The first message of a field wins. */
+  /* Field errors by the bare field name: body.content.title → content.title. The first message of a field wins; a reason without a field gets a number (#1, #2, …). */
   fields(): Record<string, string> {
     const out: Record<string, string> = {};
-    for (const d of this.details) out[d.field.replace(/^(body|query)\.?/, '')] ??= d.message;
+    this.details.forEach((d, n) => {
+      out[d.field === undefined ? `#${n + 1}` : d.field.replace(/^(body|query)\.?/, '')] ??= d.message;
+    });
     return out;
   }
 }

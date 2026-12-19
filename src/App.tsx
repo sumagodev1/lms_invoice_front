@@ -9,6 +9,8 @@ import type { Permission } from './types';
 
 /* Each area is its own file, loaded when it is first opened. */
 const dashboards = () => import('./pages/dashboard');
+const lobby = () => import('./pages/lobby');
+const notices = () => import('./pages/notifications');
 const batches = () => import('./pages/batches');
 const grid = () => import('./pages/invoicing');
 const invoices = () => import('./pages/invoices');
@@ -17,6 +19,7 @@ const orders = () => import('./pages/purchase-orders');
 const templates = () => import('./pages/po-templates');
 const reports = () => import('./pages/reports');
 const masters = () => import('./pages/masters');
+const annexures = () => import('./pages/annexures');
 const financials = () => import('./pages/financials');
 const milestones = () => import('./pages/milestones');
 const api = () => import('./pages/api-config');
@@ -27,6 +30,8 @@ const page = <M extends Record<K, () => ReactNode>, K extends string>(load: () =
 const Management = page(dashboards, 'ManagementDashboard');
 const ManagementBatch = page(dashboards, 'DashboardBatch');
 const Invoicing = page(dashboards, 'InvoicingDashboardPage');
+const Lobby = page(lobby, 'LobbyPage');
+const Notifications = page(notices, 'NotificationsPage');
 const BatchList = page(batches, 'BatchList');
 const BatchPage = page(batches, 'BatchPage');
 const BatchNew = page(batches, 'BatchNew');
@@ -46,7 +51,8 @@ const ReportList = page(reports, 'ReportList');
 const ReportPage = page(reports, 'ReportPage');
 const Programs = page(masters, 'ProgramsPage');
 const Courses = page(masters, 'CoursesPage');
-const Annexures = page(masters, 'AnnexuresPage');
+const Annexures = page(annexures, 'AnnexuresPage');
+const AnnexureDetail = page(annexures, 'AnnexurePage');
 const FinancialList = page(financials, 'FinancialList');
 const FinancialNew = page(financials, 'FinancialNew');
 const FinancialPage = page(financials, 'FinancialPage');
@@ -67,6 +73,7 @@ const ROUTES: [path: string, any: Permission[], element: ReactNode][] = [
   ['invoicing', ['invoicing_dashboard.view'], <Invoicing />],
   ['invoicing/batches', ['invoices.view'], <Grid />],
   ['invoicing/milestones/:id', ['invoices.view'], <Milestone />],
+  ['lobby', ['batches.view'], <Lobby />],
   ['batches', ['batches.view'], <BatchList />],
   ['batches/new', ['batches.create'], <BatchNew />],
   ['batches/:id', ['batches.view'], <BatchPage />],
@@ -85,6 +92,7 @@ const ROUTES: [path: string, any: Permission[], element: ReactNode][] = [
   ['masters/programs', ['masters.view'], <Programs />],
   ['masters/courses', ['masters.view'], <Courses />],
   ['config/annexures', ['annexure_config.view'], <Annexures />],
+  ['config/annexures/:id', ['annexure_config.view'], <AnnexureDetail />],
   ['config/financials', ['financial_config.view'], <FinancialList />],
   ['config/financials/new', ['financial_config.configure'], <FinancialNew />],
   ['config/financials/:id', ['financial_config.view'], <FinancialPage />],
@@ -115,6 +123,14 @@ export function App() {
           >
             <Route index element={<Home />} />
             <Route path="account" element={<AccountPage />} />
+            <Route
+              path="notifications"
+              element={
+                <Screen>
+                  <Notifications />
+                </Screen>
+              }
+            />
             {ROUTES.map(([path, any, element]) => (
               <Route
                 key={path}
