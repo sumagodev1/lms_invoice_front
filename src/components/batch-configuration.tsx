@@ -16,18 +16,20 @@ type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_t
 const unit = (f: Pick<Fee, 'pricing_method' | 'billing_units'>) => (f.pricing_method === 'PER_CANDIDATE' ? 'per student' : `per student and ${f.pricing_method === 'PER_MONTH' ? 'month' : 'day'}, ${f.billing_units} ${f.pricing_method === 'PER_MONTH' ? 'months' : 'days'}`);
 export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}`;
 
-/* The payment terms a batch would get from an Annexure: those of its course, else its program, else of every course. */
-export function Terms({ b, annexure }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string }) {
+/* The payment terms a batch would get from an Annexure: those chosen for the fee, else those of its course, its program, or of every course. */
+export function Terms({ b, annexure, chosen }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string; chosen?: string }) {
   const can = useCan();
   const sets = useLoad<MilestoneConfig[]>(annexure && can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: annexure, status: 'ACTIVE' });
   if (!annexure || !sets.data) return null;
   const on = b.start_date ?? '';
   const inForce = sets.data.filter((s) => s.effective_from <= on && (!s.effective_to || s.effective_to >= on));
-  const set = inForce.find((s) => s.course_id && s.course_id === b.course_id) ?? inForce.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? inForce.find((s) => !s.course_id && !s.program_id);
+  const set = chosen
+    ? inForce.find((s) => s.id === chosen)
+    : inForce.find((s) => s.course_id && s.course_id === b.course_id) ?? inForce.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? inForce.find((s) => !s.course_id && !s.program_id);
   if (!set)
     return (
       <Notice tone="warn">
-        This Annexure has no payment terms in force on {date(b.start_date)}, the start date of the batch. <Link to={`/config/annexures/${annexure}`}>Let them apply from that day or earlier</Link>, then come back.
+        {chosen ? 'The chosen milestone configuration is not' : 'This Annexure has no payment terms'} in force on {date(b.start_date)}, the start date of the batch. <Link to={`/config/annexures/${annexure}`}>Let them apply from that day or earlier</Link>, then come back.
       </Notice>
     );
   return (

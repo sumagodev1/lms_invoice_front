@@ -10,15 +10,18 @@ const FIELDS = ['external_id', 'name', 'course_external_id', 'course_code', 'bat
 const ADDRESS = 'https://ipp.example.test/api/v1/ipp/integrations/invoicing/batches';
 const FOUND = { external_id: 'id', name: 'name', course_code: 'course.code', approved_quantity: 'students', start_date: 'start_date', end_date: 'end_date', started_at: 'started_at' };
 const saved = {
-  id: 'k1', name: 'IPP', base_url: 'https://ipp.example.test', endpoint: '/api/v1/ipp/integrations/invoicing/batches', http_method: 'GET', auth_type: 'BEARER', auth_header_name: null, has_credentials: true, request_params: {}, records_path: '',
-  field_mapping: {} as Record<string, string>, date_format: 'YYYY-MM-DD', sync_frequency_minutes: 1, timeout_ms: 15000, auto_start: true, is_enabled: true, last_status: null, last_checked_at: null, last_error: null, last_synced_at: null,
+  id: 'k1', name: 'IPP', base_url: 'https://ipp.example.test', endpoint: '/api/v1/ipp/integrations/invoicing/batches', http_method: 'GET', auth_type: 'BEARER', auth_header_name: null, has_credentials: true, request_params: {} as Record<string, string>, records_path: '',
+  field_mapping: {} as Record<string, string>, date_format: 'YYYY-MM-DD', sync_frequency_minutes: 1, timeout_ms: 15000, auto_start: true, is_enabled: true, last_status: null, last_checked_at: null, last_error: null, last_synced_at: null, updated_at: new Date().toISOString(),
 };
 /* An API that recognises the fields at the first test, as invoice_api does. */
 const page = (at: string, config = saved, routes = {}) => {
   let now = config;
   const answer = { ok: true, http_status: 200, records_found: 20, field_paths: Object.values(FOUND), mapped_preview: { external_id: 'x1', name: 'Batch 1' }, recognised: true };
+  const took = { status: 'SUCCESS', records_received: 20, created: 20, updated: 0, unchanged: 0, skipped: 0, conflicts: 0, error_message: null, errors: [] };
   const calls = serve({
     'GET /auth/me': { data: keeper },
+    'GET /lobby/count': { data: { waiting: 0, configured: 0 } },
+    'POST /api-configs/k1/sync': () => ({ message: 'Synchronization done', data: now.request_params.started_from ? { ...took, records_received: 0, created: 0 } : took }),
     'GET /api-configs/fields': { data: FIELDS },
     'GET /api-configs/k1': () => ({ data: now }),
     'POST /api-configs': { status: 201, message: 'API configuration saved', data: config },
@@ -58,6 +61,10 @@ describe('a new connection', () => {
       request_params: {}, records_path: '', field_mapping: {}, sync_frequency_minutes: 1, auto_start: true, is_enabled: true,
     });
     expect(sent(calls, 'POST', '/api-configs/k1/test')).toHaveLength(1);
+    /* And its batches are taken over without another click. */
+    expect(await screen.findByText(/^20 of 20 batches are here: 20 new/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Started Courses' })).toHaveAttribute('href', '/lobby');
+    expect(sent(calls, 'POST', '/api-configs/k1/sync')).toHaveLength(1);
     await waitFor(() => expect(screen.getByLabelText(/^Batch id in the API/)).toHaveValue('id'));
     /* What was recognised is saved already. */
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -95,7 +102,34 @@ describe('a connection that exists', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText(/^Not recognised: Number of students, Start date, End date\./)).toBeInTheDocument();
     expect(screen.getByText(/^Not found in this batch: Batch id in the API \(IPP-B-0009\)\./)).toBeInTheDocument();
-    expect(screen.getByText(/^Nothing was saved\./)).toBeInTheDocument();
+    /* A test saves no batch; it says so, and the way on is beside it. */
+    expect(screen.getByText(/^This was only a test/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take them over now' }));
+    expect(await screen.findByText(/^20 of 20 batches are here/)).toBeInTheDocument();
+    expect(screen.queryByText(/^This was only a test/)).not.toBeInTheDocument();
+  });
+
+  it('asked only from a day on, says so and takes the earlier batches too with one click', async () => {
+    const calls = page('/config/api/k1', { ...saved, field_mapping: FOUND, request_params: { started_from: '2026-12-19', kind: 'x' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Synchronize now' }));
+    expect(await screen.findByText('The API answered, but with no batch.')).toBeInTheDocument();
+    expect(screen.getByText(/^Only batches that start on 19\/12\/2026 or later are asked for/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take every started batch' }));
+    expect(await screen.findByText(/^20 of 20 batches are here/)).toBeInTheDocument();
+    expect(sent(calls, 'PUT')[0]!.body).toMatchObject({ request_params: { kind: 'x' }, field_mapping: FOUND });
+    expect(screen.queryByText(/^Only batches that start on/)).not.toBeInTheDocument();
+  });
+
+  it('says why batches were left out, why a call failed, and that the schedule does not run', async () => {
+    let answer: object = { status: 'PARTIAL', records_received: 3, created: 1, updated: 0, unchanged: 0, skipped: 2, conflicts: 0, error_message: null, errors: [{ record: 'a', level: 'skipped', message: 'The batch id is missing' }, { record: 'b', level: 'skipped', message: 'The batch id is missing' }] };
+    page('/config/api/k1', { ...saved, field_mapping: FOUND, updated_at: '2026-01-01T00:00:00.000Z' }, { 'POST /api-configs/k1/sync': () => ({ data: answer }) });
+    expect(await screen.findByText(/^It should run every minute, but it was never called/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Synchronize now' }));
+    expect(await screen.findByText(/^2 batches were not taken over/)).toBeInTheDocument();
+    expect(screen.getAllByText('The batch id is missing')).toHaveLength(1);
+    answer = { ...answer, status: 'FAILED', records_received: 0, created: 0, skipped: 0, error_message: 'The API refused the token', errors: [] };
+    await userEvent.click(screen.getByRole('button', { name: 'Synchronize now' }));
+    expect(await screen.findByText('No batch was taken over: The API refused the token')).toBeInTheDocument();
   });
 
   it('opens the settings when something in them is wrong', async () => {

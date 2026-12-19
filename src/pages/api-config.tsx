@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CheckField, ConfirmDialog, Field, FormBox, orNull, SelectField, TextField, useForm, whole, type Form } from '../components/form';
 import { valueText } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Modal, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
-import { count, dateTime, fieldLabel, label } from '../format';
-import { useAction, useLoad } from '../hooks';
+import { count, date, dateTime, fieldLabel, label } from '../format';
+import { countsChanged, useAction, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { ApiConfig, SyncLog } from '../types';
 
@@ -213,7 +213,7 @@ function Fields({ form, disabled, stored, paths }: { form: Form<Values>; disable
                 Add a parameter
               </button>
             )}
-            <p className="hint">For IPP: started_from with a day, for example 2027-01-01, takes over only the batches that start on that day or later. Without it every started batch comes.</p>
+            <p className="hint">For IPP: started_from with a day, for example 2027-01-01, asks for only the batches that start on that day or later. Without it every started batch comes.</p>
           </fieldset>
         </div>
         <h3>Fields of the answer</h3>
@@ -322,6 +322,12 @@ export function ApiPage() {
   return <Ready of={config}>{(c) => <Connection key={c.id} c={c} put={config.put} />}</Ready>;
 }
 
+type Taken = Pick<SyncLog, 'status' | 'records_received' | 'created' | 'updated' | 'unchanged' | 'skipped' | 'conflicts' | 'error_message' | 'errors'>;
+
+/* Switched on and due, but nothing has called it: the scheduled jobs of the server do not run. */
+const overdue = (c: ApiConfig) =>
+  c.is_enabled && !!c.sync_frequency_minutes && Date.now() - Date.parse(c.last_checked_at && c.last_checked_at > c.updated_at ? c.last_checked_at : c.updated_at) > (c.sync_frequency_minutes + 10) * 60_000;
+
 function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
   const can = useCan();
   const go = useNavigate();
@@ -335,6 +341,8 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
   const test = useAction();
   const sync = useAction();
   const [result, setResult] = useState<TestResult | null>(null);
+  const [taken, setTaken] = useState<Taken | null>(null);
+  const maySync = can('api_config.sync');
   const top = useRef<HTMLDivElement>(null);
   /* What a call has recognised is on the connection now; the form shows it. */
   const renew = async () => {
@@ -343,30 +351,56 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
     form.patch(recognised(now));
     setSaved((old) => ({ ...old, ...recognised(now) }));
   };
-  const tryOut = () =>
-    test.run(async () => {
-      setResult((await api.post<TestResult>(`/api-configs/${c.id}/test`)).data);
+  const show = () => top.current?.scrollIntoView?.({ block: 'nearest' });
+  /* A test reads the answer and saves no batch; only a synchronization takes the batches over. */
+  const tryOut = async () => {
+    let ok = false;
+    setTaken(null);
+    await test.run(async () => {
+      const r = (await api.post<TestResult>(`/api-configs/${c.id}/test`)).data;
+      ok = r.ok;
+      setResult(r);
       await renew();
-      top.current?.scrollIntoView?.({ block: 'nearest' });
+      show();
     });
+    return ok;
+  };
+  const takeOver = () =>
+    sync.run(async () => {
+      const r = (await api.post<Taken>(`/api-configs/${c.id}/sync`)).data;
+      setTaken(r);
+      logs.reload();
+      countsChanged();
+      await renew();
+      show();
+    });
+  /* What has been saved is put to work at once, not at the next minute of the schedule. */
+  const start = async (now: ApiConfig) => {
+    if (!now.field_mapping.external_id && !(await tryOut())) return;
+    if (now.is_enabled && maySync) await takeOver();
+  };
   const fresh = !!(useLocation().state as { saved?: boolean } | null)?.saved;
   useEffect(() => {
-    if (fresh && may && !c.field_mapping.external_id) void tryOut();
+    if (fresh && may) {
+      /* Not again when the page is loaded anew. */
+      go('.', { replace: true, state: null });
+      void start(c);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [remove, setRemove] = useState(false);
   const [log, setLog] = useState<string | null>(null);
-  const save = () =>
+  const save = (values = form.values) =>
     run(async () => {
       try {
-        const r = await api.put<ApiConfig>(`/api-configs/${c.id}`, toBody(form.values));
-        const clean = { ...form.values, key: '', token: '', username: '', password: '' };
+        const r = await api.put<ApiConfig>(`/api-configs/${c.id}`, toBody(values));
+        const clean = { ...values, key: '', token: '', username: '', password: '' };
         form.patch(clean);
         form.setErrors({});
         setSaved(clean);
         put(r.data);
         toast(r.message);
-        if (!r.data.field_mapping.external_id) await tryOut();
+        await start(r.data);
       } catch (e) {
         form.setErrors(errorsOf(e));
         throw e;
@@ -391,20 +425,8 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
                 {test.busy ? 'Testing…' : 'Test connection'}
               </button>
             ) : null}
-            {can('api_config.sync') ? (
-              <button
-                type="button"
-                className="btn"
-                disabled={sync.busy || dirty}
-                title={dirty ? 'Save the changes first' : undefined}
-                onClick={() =>
-                  void sync.run(async () => {
-                    toast((await api.post(`/api-configs/${c.id}/sync`)).message);
-                    logs.reload();
-                    await renew();
-                  })
-                }
-              >
+            {maySync ? (
+              <button type="button" className="btn" disabled={sync.busy || dirty} title={dirty ? 'Save the changes first' : undefined} onClick={() => { setResult(null); void takeOver(); }}>
                 {sync.busy ? 'Synchronizing…' : 'Synchronize now'}
               </button>
             ) : null}
@@ -414,12 +436,42 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
       <div ref={top} />
       {test.error ? <Notice tone="error">{test.error.message}</Notice> : null}
       {sync.error ? <Notice tone="error">{sync.error.message}</Notice> : null}
-      {c.last_status === 'FAILED' && !result ? (
+      {taken ? <TakenOver r={taken} /> : null}
+      {c.request_params.started_from ? (
+        <Notice tone="warn">
+          Only batches that start on {date(String(c.request_params.started_from))} or later are asked for; those that started before do not come in.{' '}
+          {may ? (
+            <button type="button" className="link-btn" disabled={busy || dirty} title={dirty ? 'Save the changes first' : undefined} onClick={() => void save({ ...form.values, request_params: form.values.request_params.filter((p) => p.name.trim() !== 'started_from') })}>
+              Take every started batch
+            </button>
+          ) : null}
+        </Notice>
+      ) : null}
+      {overdue(c) && !taken ? (
+        <Notice tone="warn">
+          It should run every {c.sync_frequency_minutes === 1 ? 'minute' : `${c.sync_frequency_minutes} minutes`}, but {c.last_checked_at ? `its last call was on ${dateTime(c.last_checked_at)}` : 'it was never called'}. The scheduled jobs of the server do not seem to run (JOBS_ENABLED in its settings). Until they do, use
+          Synchronize now.
+        </Notice>
+      ) : null}
+      {c.last_status === 'FAILED' && !result && !taken ? (
         <Notice tone="warn">
           The last call on {dateTime(c.last_checked_at)} failed: {c.last_error}. Batches can be entered by hand meanwhile.
         </Notice>
       ) : null}
-      {result ? <Tested r={result} mapping={c.field_mapping} /> : null}
+      {result ? (
+        <Tested r={result} mapping={c.field_mapping}>
+          {result.ok && result.records_found && !taken && !sync.busy ? (
+            <Notice tone="info">
+              This was only a test: no batch has been taken over by it.{' '}
+              {maySync ? (
+                <button type="button" className="link-btn" disabled={dirty} onClick={() => void takeOver()}>
+                  Take them over now
+                </button>
+              ) : null}
+            </Notice>
+          ) : null}
+        </Tested>
+      ) : null}
       <Card title="Synchronizations" sub="The last 50." flush>
         <Ready of={logs}>
           {(rows) => (
@@ -446,7 +498,7 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
       </Card>
       <Card title="Connection">
         <FormBox
-          onSubmit={save}
+          onSubmit={() => save()}
           error={error}
           shown={shown(form.errors)}
           actions={
@@ -487,7 +539,36 @@ function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
   );
 }
 
-function Tested({ r, mapping }: { r: TestResult; mapping: Record<string, string> }) {
+/* What a synchronization brought, and where it is now; what was left out says why. */
+function TakenOver({ r }: { r: Taken }) {
+  if (r.status === 'FAILED') return <Notice tone="error">No batch was taken over: {r.error_message}</Notice>;
+  const here = r.created + r.updated + r.unchanged;
+  const why = [...new Set((r.errors ?? []).filter((e) => e.level === 'skipped').map((e) => e.message))];
+  return (
+    <>
+      {r.records_received === 0 ? (
+        <Notice tone="warn">The API answered, but with no batch.</Notice>
+      ) : null}
+      {here ? (
+        <Notice tone="ok">
+          {count(here)} of {count(r.records_received)} batches are here: {count(r.created)} new, {count(r.updated)} updated, {count(r.unchanged)} unchanged. <Link to="/lobby">Open Started Courses</Link>
+        </Notice>
+      ) : null}
+      {r.skipped ? (
+        <Notice tone="warn">
+          {count(r.skipped)} {r.skipped === 1 ? 'batch was' : 'batches were'} not taken over:
+          <ul>
+            {why.slice(0, 5).map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
+    </>
+  );
+}
+
+function Tested({ r, mapping, children }: { r: TestResult; mapping: Record<string, string>; children?: ReactNode }) {
   if (!r.ok)
     return (
       <Notice tone="error">
@@ -500,7 +581,8 @@ function Tested({ r, mapping }: { r: TestResult; mapping: Record<string, string>
   const needed = [['name'], ['course_name', 'course_code', 'course_external_id'], ['approved_quantity', 'batch_quantity'], ['start_date'], ['end_date']];
   const unknown = mapping.external_id ? needed.filter((any) => !any.some((k) => mapping[k])).map(([k]) => k!) : [];
   return (
-    <Card title={`The API answered with ${count(r.records_found)} ${r.records_found === 1 ? 'batch' : 'batches'}`} sub={`${r.recognised ? 'Its fields were recognised and saved.' : 'Nothing was saved.'} This is how one batch is read:`}>
+    <Card title={`The API answered with ${count(r.records_found)} ${r.records_found === 1 ? 'batch' : 'batches'}`} sub={`${r.recognised ? 'Its fields were recognised and saved. ' : ''}This is how one batch is read:`}>
+      {children}
       {r.mapped_preview && Object.keys(r.mapped_preview).length ? <Details items={Object.entries(r.mapped_preview).map(([k, v]) => [mapLabel(k), valueText(v)])} /> : <p className="muted">There is no batch in the answer yet. Its fields are recognised as soon as there is one.</p>}
       {unknown.length ? <Notice tone="warn">Not recognised: {unknown.map(mapLabel).join(', ')}. If the answer has it, enter its name under More settings.</Notice> : null}
       {missing.length ? <Notice tone="warn">Not found in this batch: {missing.map(([k, p]) => `${mapLabel(k)} (${p})`).join(', ')}. Under More settings, enter the name of a field, not a value.</Notice> : null}

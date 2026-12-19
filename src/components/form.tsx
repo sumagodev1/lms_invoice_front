@@ -176,7 +176,7 @@ export function FormDialog<T extends object>({ title, form, save, saveLabel = 'S
   saveLabel?: string;
   onClose: () => void;
   children: ReactNode;
-  size?: 'wide';
+  size?: 'wide' | 'full';
   danger?: boolean;
   check?: (v: T) => Record<string, string>;
 }) {

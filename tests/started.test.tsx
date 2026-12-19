@@ -54,10 +54,66 @@ describe('the courses that have started', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
     expect(await screen.findByText('Configuration activated. 2 waiting batches started their milestones.')).toBeInTheDocument();
     expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toEqual({
-      course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '10000', pricing_method: 'PER_CANDIDATE', tax_treatment: 'TAXABLE', gst_rate: '18', fee_includes_gst: false, effective_from: '2026-12-20', effective_to: null, bid_reference: null,
+      course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '10000', pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18', fee_includes_gst: false, milestone_config_set_id: null,
+      effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: null,
     });
     expect(await screen.findByText(/^No course has started yet/)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'To configure (0)' })).toBeInTheDocument();
+  });
+
+  it('say why none is here: not taken over yet, asked only from a day on, a failed call, or nothing connected', async () => {
+    const config = { id: 'k1', name: 'IPP', is_enabled: true, request_params: {}, last_status: 'OK', last_checked_at: '2026-12-19T10:00:00.000Z', last_error: null, last_synced_at: null };
+    const look = async (configs: object[], text: RegExp) => {
+      serve({ 'GET /auth/me': { data: person('Asha', 'batches.view', 'api_config.view') }, 'GET /lobby': { data: [] }, 'GET /lobby/count': { data: { waiting: 0, configured: 0 } }, 'GET /api-configs': { data: configs } });
+      const { unmount } = show(<LobbyPage />);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      unmount();
+    };
+    await look([config], /^IPP is connected and has answered, but its batches have not been taken over yet\./);
+    await look([{ ...config, is_enabled: false }], /not been taken over yet: the synchronization is off\./);
+    await look([{ ...config, last_synced_at: config.last_checked_at, request_params: { started_from: '2026-12-19' } }], /Only batches that start on 19\/12\/2026 or later are asked for\./);
+    await look([{ ...config, last_status: 'FAILED', last_error: 'The API refused the token' }], /failed: The API refused the token\./);
+    await look([], /^No other system is connected/);
+  });
+
+  it('are configured with the full form: the batch, the pricing, the dates, other payment terms and notes', async () => {
+    const other = { ...terms, id: 's2', name: 'Two halves', version: 1, items: [item(1, 'First half', '50.00', 'START_DATE'), item(2, 'Second half', '50.00', 'END_DATE')] };
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': { data: [waiting()] },
+      'GET /lobby/count': { data: { waiting: 1, configured: 0 } },
+      'GET /courses/c1': { data: { id: 'c1', program_id: 'p1' } },
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
+      'GET /financial-configs': { data: [] },
+      'GET /milestone-configs': { data: [{ ...terms, name: 'Usual', version: 1 }, other, { ...other, id: 's3', name: 'Not ready', status: 'DRAFT' }] },
+      'POST /financial-configs': { status: 201, data: { id: 'f1' } },
+      'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+    });
+    show(<LobbyPage />);
+    /* What the two next steps are is said on the page. */
+    expect(await screen.findByText(/say which course of here it is/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    for (const fact of ['Internship Program', 'Sample Centre', '01/01/2027 to 31/03/2027', '28']) expect(dialog.getByText(fact)).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
+    await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
+    expect(await dialog.findByText('Fifteenth day')).toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText(/^Pricing/), 'PER_MONTH');
+    await userEvent.type(dialog.getByLabelText(/^Course fee per student per month/), '2000');
+    await userEvent.type(dialog.getByLabelText(/^Months billed per student/), '3');
+    await userEvent.selectOptions(dialog.getByLabelText(/^GST treatment/), 'EXEMPT');
+    /* A draft cannot be put in force at once. */
+    expect(dialog.queryByRole('option', { name: /Not ready/ })).not.toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText(/^Milestone configuration/), 's2');
+    expect(await dialog.findByText('Second half')).toBeInTheDocument();
+    expect(dialog.queryByText('Fifteenth day')).not.toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/^Notes/), 'As agreed');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('Configuration activated.')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toEqual({
+      course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '2000', pricing_method: 'PER_MONTH', billing_units: '3', tax_treatment: 'EXEMPT', gst_rate: '0', fee_includes_gst: false, milestone_config_set_id: 's2',
+      effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: 'As agreed',
+    });
   });
 
   it('leave no draft behind when the fee cannot be put in force', async () => {
@@ -75,7 +131,7 @@ describe('the courses that have started', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText(/^Annexure/), 'Annexure 3');
     expect(await screen.findByText(/has no payment terms in force on 01\/01\/2027/)).toBeInTheDocument();
-    expect(screen.getByText('Until 31/01/2027: from the next day the fee already entered applies.')).toBeInTheDocument();
+    expect(screen.getByText('Empty: until 31/01/2027, because from the next day the fee already entered applies.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save and start' }));
     expect(await screen.findByText('Another version covers these dates')).toBeInTheDocument();
     expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toMatchObject({ effective_to: '2027-01-31' });

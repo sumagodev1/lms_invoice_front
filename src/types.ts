@@ -742,6 +742,7 @@ export interface ApiConfig {
   last_checked_at: string | null;
   last_error: string | null;
   last_synced_at: string | null;
+  updated_at: string;
 }
 export interface SyncLog {
   id: string;

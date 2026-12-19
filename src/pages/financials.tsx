@@ -61,7 +61,7 @@ export function FinancialList() {
 }
 
 /* ── The form ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
-const EMPTY = {
+export const EMPTY_FEE = {
   course_id: '',
   annexure_type_id: '',
   fee_per_student: '',
@@ -76,9 +76,9 @@ const EMPTY = {
   effective_to: '',
   notes: '',
 };
-type Values = typeof EMPTY;
-const toForm = (c: FinancialConfig): Values => Object.fromEntries(Object.entries(EMPTY).map(([k, d]) => [k, typeof d === 'boolean' ? c[k as 'fee_includes_gst'] : (c[k as keyof FinancialConfig] ?? '')])) as Values;
-const toBody = (v: Values) => ({
+type Values = typeof EMPTY_FEE;
+const toForm = (c: FinancialConfig): Values => Object.fromEntries(Object.entries(EMPTY_FEE).map(([k, d]) => [k, typeof d === 'boolean' ? c[k as 'fee_includes_gst'] : (c[k as keyof FinancialConfig] ?? '')])) as Values;
+export const feeBody = (v: Values) => ({
   fee_per_student: v.fee_per_student.trim(),
   fee_includes_gst: v.fee_includes_gst,
   pricing_method: v.pricing_method,
@@ -92,14 +92,15 @@ const toBody = (v: Values) => ({
   notes: orNull(v.notes),
 });
 
-function Fields({ form, course, annexure, disabled }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean }) {
+/* `active`: for a fee that is put in force at once, which cannot use a draft. `until`: the day it ends by itself, before the next one. */
+export function FeeFields({ form, course, annexure, disabled, active, until }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean; active?: boolean; until?: string | null }) {
   const v = form.values;
   const taxable = v.tax_treatment === 'TAXABLE';
   const unit = { PER_CANDIDATE: 'per student', PER_MONTH: 'per student per month', PER_DAY: 'per student per day' }[v.pricing_method] ?? 'per student';
   const courses = useLoad<Course[]>(course ? `/courses/${course}` : null) as unknown as { data: Course | null };
   const sets = useLoad<MilestoneConfig[]>(annexure ? '/milestone-configs' : null, { annexure_type_id: annexure });
   const program = courses.data?.program_id;
-  const usable = (sets.data ?? []).filter((s) => (!s.course_id || s.course_id === course) && (!s.program_id || s.program_id === program) && (s.status !== 'INACTIVE' || s.id === v.milestone_config_set_id));
+  const usable = (sets.data ?? []).filter((s) => (!s.course_id || s.course_id === course) && (!s.program_id || s.program_id === program) && (active ? s.status === 'ACTIVE' : s.status !== 'INACTIVE' || s.id === v.milestone_config_set_id));
   return (
     <>
       <h3>Fee</h3>
@@ -128,7 +129,7 @@ function Fields({ form, course, annexure, disabled }: { form: Form<Values>; cour
       <h3>Use</h3>
       <div className="form-grid">
         <TextField form={form} name="effective_from" label="In force from" type="date" required disabled={disabled} hint="Compared with the start date of a batch." />
-        <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint="Empty: until further notice." />
+        <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint={until ? `Empty: until ${date(until)}, because from the next day the fee already entered applies.` : 'Empty: until further notice.'} />
         <SelectField
           form={form}
           name="milestone_config_set_id"
@@ -150,13 +151,13 @@ export function FinancialNew() {
   const courses = useLoad<Course[]>('/courses', { is_active: true });
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
   const [asked] = useSearchParams();
-  const form = useForm({ ...EMPTY, course_id: asked.get('course') ?? '', annexure_type_id: asked.get('annexure') ?? '', effective_from: asked.get('from') || EMPTY.effective_from });
+  const form = useForm({ ...EMPTY_FEE, course_id: asked.get('course') ?? '', annexure_type_id: asked.get('annexure') ?? '', effective_from: asked.get('from') || EMPTY_FEE.effective_from });
   const { busy, error, run } = useAction();
   const save = () =>
     run(async () => {
       try {
         const v = form.values;
-        const r = await api.post<FinancialConfig>('/financial-configs', { course_id: v.course_id || undefined, annexure_type_id: v.annexure_type_id || undefined, ...toBody(v) });
+        const r = await api.post<FinancialConfig>('/financial-configs', { course_id: v.course_id || undefined, annexure_type_id: v.annexure_type_id || undefined, ...feeBody(v) });
         toast(r.message);
         go(`/config/financials/${r.data.id}`);
       } catch (e) {
@@ -171,7 +172,7 @@ export function FinancialNew() {
         <FormBox
           onSubmit={save}
           error={error}
-          shown={Object.keys(EMPTY)}
+          shown={Object.keys(EMPTY_FEE)}
           actions={
             <>
               <Link className="btn ghost" to="/config/financials">
@@ -187,7 +188,7 @@ export function FinancialNew() {
             <SelectField form={form} name="course_id" label="Course" required empty="Choose a course" options={(courses.data ?? []).map((c) => ({ value: c.id, label: `${c.name} (${c.program_name})` }))} onPick={() => form.set('milestone_config_set_id', '')} />
             <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" options={(annexures.data ?? []).filter((a) => a.is_active).map((a) => ({ value: a.id, label: a.name }))} onPick={() => form.set('milestone_config_set_id', '')} />
           </div>
-          <Fields form={form} course={form.values.course_id} annexure={form.values.annexure_type_id} />
+          <FeeFields form={form} course={form.values.course_id} annexure={form.values.annexure_type_id} />
         </FormBox>
       </Card>
     </>
@@ -211,7 +212,7 @@ function Financial({ c, reload, put }: { c: FinancialConfig; reload: () => void;
   const save = () =>
     run(async () => {
       try {
-        const r = await api.put<FinancialConfig>(`/financial-configs/${c.id}`, toBody(form.values));
+        const r = await api.put<FinancialConfig>(`/financial-configs/${c.id}`, feeBody(form.values));
         form.setErrors({});
         setSaved(form.values);
         put(r.data);
@@ -236,7 +237,7 @@ function Financial({ c, reload, put }: { c: FinancialConfig; reload: () => void;
           <FormBox
             onSubmit={save}
             error={error}
-            shown={Object.keys(EMPTY)}
+            shown={Object.keys(EMPTY_FEE)}
             actions={
               editable ? (
                 <button className="btn" disabled={busy || !dirty}>
@@ -245,7 +246,7 @@ function Financial({ c, reload, put }: { c: FinancialConfig; reload: () => void;
               ) : null
             }
           >
-            <Fields form={form} course={c.course_id} annexure={c.annexure_type_id} disabled={!editable} />
+            <FeeFields form={form} course={c.course_id} annexure={c.annexure_type_id} disabled={!editable} />
           </FormBox>
         </Card>
         <Card title="Rate" sub={dirty ? 'Of the saved version, without your latest changes.' : 'As it enters the purchase orders and invoices.'}>

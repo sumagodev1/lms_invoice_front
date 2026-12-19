@@ -167,7 +167,7 @@ main:focus { outline: none; }
 .card.flush .tbl-wrap { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .card h2 { font-size: 16.5px; color: var(--brand-800); }
-.card h3 { font-size: 14.5px; color: var(--brand-800); margin: 18px 0 8px; }
+.card h3, .modal form h3 { font-size: 14.5px; color: var(--brand-800); margin: 18px 0 8px; }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; align-items: start; }
 .cols.wide-left { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); }
 @media (max-width: 1100px) { .cols, .cols.wide-left { grid-template-columns: minmax(0, 1fr); } }
@@ -313,7 +313,7 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 }
 .modal:focus { outline: none; }
 .modal.wide { max-width: 860px; }
-.modal.wide form > .actions { position: sticky; bottom: -22px; z-index: 2; margin: 20px -22px -22px; padding: 14px 22px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+.modal.wide form > .actions, .modal.full form > .actions { position: sticky; bottom: -22px; z-index: 2; margin: 20px -22px -22px; padding: 14px 22px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
 .modal.full { max-width: 1080px; }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .modal-head h2 { font-size: 18px; color: var(--brand-800); }

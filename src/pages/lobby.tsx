@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { ChangeConfiguration, configuredText, Terms } from '../components/batch-configuration';
 import { FilterBar } from '../components/filters';
-import { CheckField, FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
+import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table } from '../components/table';
-import { Badge, PageHead, Ready, Tabs, useToast } from '../components/ui';
+import { Badge, Details, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
 import { count, date, dateTime, listed } from '../format';
 import { countsChanged, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureType, Course, FinancialConfig, LobbyBatch } from '../types';
+import { EMPTY_FEE, FeeFields, feeBody } from './financials';
+import type { AnnexureType, ApiConfig, Course, FinancialConfig, LobbyBatch } from '../types';
 
 /*
  * The started courses (docs/OPEN_QUESTIONS.md, Q-45 and Q-58). On top those whose invoicing waits for something; each says what,
@@ -31,6 +32,17 @@ export function LobbyPage() {
     counts.reload();
     countsChanged();
   };
+  /* Batches arrive every minute: the page shows them without being loaded again, but not while somebody fills in a dialog. */
+  const { reload } = list, recount = counts.reload;
+  useEffect(() => {
+    if (ask) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      reload();
+      recount();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [ask, reload, recount]);
   return (
     <>
       <PageHead title="Started Courses" sub="Every batch started in the other system. Configure the ones on top; a batch that is already configured is read only." />
@@ -43,6 +55,12 @@ export function LobbyPage() {
           return { key, label: n === null ? STATES[key] : `${STATES[key]} (${count(n)})` };
         })}
       />
+      <Source none={counts.data !== null && counts.data.waiting + counts.data.configured === 0} />
+      {counts.data?.waiting ? (
+        <p className="hint" style={{ margin: '0 0 12px' }}>
+          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it. <b>Configure</b>: set the Annexure, fee and GST of the course. Each is done once per course, not for every batch.
+        </p>
+      ) : null}
       <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch, course or centre" />
       <Ready of={list}>
         {(rows, meta) => (
@@ -105,6 +123,40 @@ export function LobbyPage() {
   );
 }
 
+/* Why no batch is here, or no new one comes: what the connection to the other system says about itself. */
+function Source({ none }: { none: boolean }) {
+  const can = useCan();
+  const list = useLoad<ApiConfig[]>(can('api_config.view') ? '/api-configs' : null);
+  if (!list.data) return null;
+  if (!list.data.length)
+    return none ? (
+      <Notice tone="warn">
+        No other system is connected, so no batch can come in. <Link to="/config/api">Connect its API</Link>
+      </Notice>
+    ) : null;
+  return (
+    <>
+      {list.data.map((c) => {
+        const text =
+          c.last_status === 'FAILED'
+            ? `The last call of ${c.name} on ${dateTime(c.last_checked_at)} failed: ${c.last_error}.`
+            : !none
+              ? null
+              : !c.last_synced_at
+                ? `${c.name} is connected${c.last_checked_at ? ' and has answered' : ''}, but its batches have not been taken over yet${c.is_enabled ? '' : ': the synchronization is off'}.`
+                : `${c.name} was synchronized last on ${dateTime(c.last_synced_at)}, but no batch of it is here.${
+                    c.request_params.started_from ? ` Only batches that start on ${date(String(c.request_params.started_from))} or later are asked for.` : ' Its page says what each synchronization brought and left out.'
+                  }`;
+        return text ? (
+          <Notice key={c.id} tone="warn">
+            {text} <Link to={`/config/api/${c.id}`}>{c.last_synced_at || c.last_status === 'FAILED' ? 'Open the connection' : 'Open the connection and synchronize'}</Link>
+          </Notice>
+        ) : null;
+      })}
+    </>
+  );
+}
+
 /* The one thing to do next, for whom may do it. */
 function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose' | 'change') => void }) {
   const can = useCan();
@@ -147,29 +199,19 @@ interface DialogProps {
   done: (message: string) => void;
 }
 
-/* ── The Annexure and the fee of the course, for this and all its later batches ────────────────────────────────────── */
+/* ── The whole configuration of the course, for this and all its later batches ─────────────────────────────────────── */
 function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
-  const form = useForm({ annexure_type_id: b.annexure_type_id ?? '', fee_per_student: '', gst: 'TAXABLE', gst_rate: '', fee_includes_gst: false, effective_from: from, bid_reference: '' });
+  const course = b.course_id ?? '';
+  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from });
   const v = form.values;
-  const taxable = v.gst === 'TAXABLE';
   /* A fee of the same Annexure that starts later stays as it is: this one ends the day before. */
-  const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: b.course_id, status: 'ACTIVE' });
+  const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
   const until = later ? dayBefore(later) : null;
   const save = async () => {
-    const draft = await api.post<FinancialConfig>('/financial-configs', {
-      course_id: b.course_id,
-      annexure_type_id: v.annexure_type_id || undefined,
-      fee_per_student: v.fee_per_student.trim(),
-      pricing_method: 'PER_CANDIDATE',
-      tax_treatment: v.gst,
-      gst_rate: taxable ? v.gst_rate.trim() : '0',
-      fee_includes_gst: taxable && v.fee_includes_gst,
-      effective_from: v.effective_from || undefined,
-      effective_to: until,
-      bid_reference: orNull(v.bid_reference),
-    });
+    const fee = feeBody(v);
+    const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
     try {
       done((await api.post(`/financial-configs/${draft.data.id}/activate`, {})).message);
     } catch (e) {
@@ -179,27 +221,38 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
     }
   };
   return (
-    <FormDialog title={`Configure ${b.course_name}`} form={form} size="wide" saveLabel="Save and start" onClose={onClose} save={save}>
+    <FormDialog title={`Configure ${b.course_name}`} form={form} size="full" saveLabel="Save and start" onClose={onClose} save={save}>
       <div className="dialog-text">
         <p>
           The Annexure decides when each invoice is due, the fee what it amounts to. They apply to {b.name} and to every later batch of {b.course_name}, which then starts without this step.
         </p>
       </div>
+      <h3>Batch</h3>
+      <Details
+        items={[
+          ['Batch', listed(b.name, b.external_code)],
+          ['Course', b.course_name],
+          ['Program', b.program_name],
+          ['Centre', listed(b.centre_name, b.district_name)],
+          ['Start and end', `${date(b.start_date)} to ${date(b.end_date)}`],
+          ['Students', count(b.approved_quantity ?? b.batch_quantity)],
+        ]}
+      />
+      <h3>Annexure</h3>
       <div className="form-grid">
-        <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" options={(annexures.data ?? []).filter((a) => a.is_active).map((a) => ({ value: a.id, label: a.name }))} hint={<Link to="/config/annexures">Add or change an Annexure</Link>} />
-        <TextField form={form} name="effective_from" label="In force from" type="date" required hint={until ? `Until ${date(until)}: from the next day the fee already entered applies.` : 'Compared with the start date of a batch.'} />
+        <SelectField
+          form={form}
+          name="annexure_type_id"
+          label="Annexure"
+          required
+          empty="Choose the Annexure"
+          options={(annexures.data ?? []).filter((x) => x.is_active).map((x) => ({ value: x.id, label: x.name }))}
+          onPick={() => form.set('milestone_config_set_id', '')}
+          hint={<Link to="/config/annexures">Add or change an Annexure</Link>}
+        />
       </div>
-      <Terms b={b} annexure={v.annexure_type_id} />
-      <div className="form-grid" style={{ marginTop: 14 }}>
-        <TextField form={form} name="fee_per_student" label="Course fee per student (₹)" required inputMode="decimal" maxLength={15} />
-        <SelectField form={form} name="gst" label="GST treatment" required options={[{ value: 'TAXABLE', label: 'Taxable' }, { value: 'EXEMPT', label: 'Exempt' }, { value: 'NOT_APPLICABLE', label: 'Not applicable' }]} />
-        {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required inputMode="decimal" maxLength={6} hint="As approved, for example 18." /> : null}
-        <TextField form={form} name="bid_reference" label="Bid reference" maxLength={200} hint="The financial bid the rate comes from." />
-        {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" /> : null}
-      </div>
-      <p className="muted small" style={{ marginTop: 12 }}>
-        For a fee per month or day, use <Link to={`/config/financials/new?course=${b.course_id}&annexure=${v.annexure_type_id}&from=${v.effective_from}`}>the full form</Link>.
-      </p>
+      <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} />
+      <FeeFields form={form} course={course} annexure={v.annexure_type_id} active until={until} />
     </FormDialog>
   );
 }
