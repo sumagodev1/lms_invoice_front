@@ -321,14 +321,25 @@ const content: InvoiceContent = {
 
 describe('the invoice on its page', () => {
   it('is laid out as the PDF, with what was stored when it was issued', () => {
-    render(<InvoiceSheet c={content} />);
+    render(<InvoiceSheet id="i1" c={content} />);
     const sheet = within(screen.getByRole('region', { name: 'The tax invoice' }));
-    for (const text of ['TAX INVOICE', 'DATE: 10/01/27', 'INVOICE No. – INV/26-27/0001', 'P.O. No.- PO-77', 'Vendor Code:- V-1', 'BILL TO:', 'GSTIN No. : 27AAAAA0000A1Z5', 'Gst No.- 27BBBBB1111B1Z5', 'Buyer Name :- A. Buyer', 'CGST (9%)', 'SGST (9%)', '(Per Candidate)', '50% of the fee', 'SAC: 999293', '10,000.00', 'TOTAL', '25,200.00', 'In Word- One lakh sixty five thousand two hundred rupees only.', 'IFSC Code: TEST0000001', 'TEST VENDOR PVT LTD', 'Authorised Signatory'])
+    for (const text of ['TAX INVOICE', 'DATE: 10/01/27', 'INVOICE No. – INV/26-27/0001', 'P.O. No.- PO-77', 'BILL TO:', 'GSTIN No. : 27AAAAA0000A1Z5', 'Gst No.- 27BBBBB1111B1Z5', 'Buyer Name :- A. Buyer', 'CGST (9%)', 'SGST (9%)', '(Per Candidate)', '50% of the fee', 'SAC: 999293', '10,000.00', 'TOTAL', '25,200.00', 'In Word- One lakh sixty five thousand two hundred rupees only.', 'IFSC Code: TEST0000001', 'TEST VENDOR PVT LTD', 'Authorised Signatory'])
       expect(sheet.getByText(text), text).toBeInTheDocument();
+    expect(sheet.getByText('Vendor Code:-').parentElement).toHaveTextContent('Vendor Code:- V-1');
+    /* This company has no logo. */
+    expect(sheet.queryByRole('img')).not.toBeInTheDocument();
     expect(sheet.getAllByText('1,40,000.00')).toHaveLength(2);
     expect(sheet.getAllByText('1,65,200.00')).toHaveLength(2);
     /* The address already names the state. */
     expect(sheet.queryByText('Maharashtra', { exact: true })).toBeInTheDocument();
+  });
+
+  it('has the logo it was issued with, and addresses broken as the PDF breaks them', async () => {
+    const calls = serve({ 'GET /auth/me': { data: person('Asha') } });
+    show(<InvoiceSheet id="i1" c={{ ...content, seller: { ...content.seller, logo_document_id: 'd1', address: 'The Example, Fourth Floor, Behind Sample Petrol Pump, Sample Nagar, Nashik, Maharashtra 422000' }, buyer: { ...content.buyer, billing_address: '2 Test Street,\nMumbai 400001' } }} />);
+    expect(await screen.findByRole('img', { name: 'Logo of Test Vendor Pvt Ltd' })).toBeInTheDocument();
+    expect(sent(calls, 'GET', '/invoices/i1/logo')).toHaveLength(1);
+    for (const line of ['The Example, Fourth Floor,', 'Behind Sample Petrol Pump, Sample Nagar,', 'Nashik, Maharashtra 422000', '2 Test Street,', 'Mumbai 400001', 'India']) expect(screen.getByText(line), line).toBeInTheDocument();
   });
 
   it('says that the system issued it, to whom it was mailed, and mails it again', async () => {

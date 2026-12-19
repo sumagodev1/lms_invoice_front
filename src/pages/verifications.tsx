@@ -46,7 +46,7 @@ export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: (
     <>
       <Card
         title="Verifications"
-        sub="A milestone can be invoiced once the verifications it needs are approved."
+        sub={needed.length ? `These are needed before the milestones that ask for them can be invoiced: ${needed.map(label).join(', ')}.` : 'No milestone of this batch needs one: each can be invoiced as soon as its day is reached. They can still be recorded.'}
         actions={
           open && can('verifications.create') ? (
             <button type="button" className="btn" onClick={() => setDialog({ is: 'submit' })}>

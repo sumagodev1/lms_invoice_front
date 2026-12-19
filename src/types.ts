@@ -487,6 +487,7 @@ export interface InvoiceContent {
   invoice_date: string;
   sac_code?: string | null;
   seller: {
+    logo_document_id?: string | null;
     name: string; address: string; state: string; gstin: string | null; pan: string | null; bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null; bank_ifsc: string | null;
     bank_branch: string | null; signatory_name: string | null; signatory_designation: string | null;
   };
@@ -705,6 +706,7 @@ export interface Settings {
   upcoming_window_days: number;
   payment_terms_days: number;
   invoice_quantity_default: 'APPROVED_ELSE_ORIGINAL' | 'ORIGINAL';
+  invoice_needs_verification: boolean;
   verification_self_approval: boolean;
   po_quantity_basis: 'ORIGINAL' | 'APPROVED_ELSE_ORIGINAL';
   invoice_number_format: string;

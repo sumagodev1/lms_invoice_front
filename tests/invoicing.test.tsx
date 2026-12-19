@@ -139,6 +139,9 @@ describe('the table of courses and milestones', () => {
     expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent)).toEqual(['Course name', 'Start date', 'End date', 'Milestone 1', 'Milestone 2', 'Milestone 3']);
     expect(screen.getByRole('button', { name: 'Generate invoice: M1, Batch 1' })).toBeEnabled();
     const second = screen.getByRole('button', { name: 'Generate invoice: M2, Batch 1' });
+    /* What is due is red; what is not due yet is not. */
+    expect(screen.getByText('Due', { selector: '.badge' })).toHaveClass('red');
+    expect(screen.getAllByText('Not Due', { selector: '.badge' })[0]).not.toHaveClass('red');
     expect(second).toBeDisabled();
     expect(second).toHaveAccessibleDescription('Not due before 15/01/2027');
     expect(screen.getAllByText('₹1,77,000.00')).toHaveLength(4);
@@ -199,6 +202,31 @@ describe('the table of courses and milestones', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Student count log: M1, Batch 1' }));
     expect(await screen.findByText('Two did not join')).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Meera' })).toBeInTheDocument();
+  });
+
+  it('shows the invoice just generated, to download it at once', async () => {
+    const issued = { id: 'i9', invoice_number: 'INV/26-27/0009', invoice_date: '2027-01-02', due_date: '2027-02-01', total_amount: '177000.00', received: '0.00', outstanding: '177000.00' };
+    let done = false;
+    const calls = serve({
+      'GET /auth/me': { data: person('Meera', 'invoices.view', 'invoices.generate', 'invoices.download') },
+      'GET /invoicing/batches': () => ({ data: [course([milestone(1, done ? { status: 'GENERATED', blockers: [], invoice: issued } : ready)])], meta }),
+      'GET /batch-milestones/m1/details': { data: detailsOf(30) },
+      'POST /batch-milestones/m1/invoices': () => {
+        done = true;
+        return { message: 'Invoice generated', data: issued };
+      },
+    });
+    show(<InvoicingGrid />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate invoice: M1, Batch 1' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await dialog.findByText('₹1,77,000.00');
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    const pdf = within(await screen.findByRole('dialog', { name: 'Tax invoice INV/26-27/0009' }));
+    await waitFor(() => expect(pdf.getByRole('button', { name: 'Download' })).toBeEnabled());
+    expect(sent(calls, 'GET', '/invoices/i9/download')).toHaveLength(1);
+    await userEvent.click(pdf.getAllByRole('button', { name: 'Close' }).at(-1)!);
+    /* And later from the table. */
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
   });
 
   it('records the payment received against the invoice, in full with one click', async () => {

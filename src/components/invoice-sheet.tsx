@@ -1,5 +1,6 @@
-import { date, inr, pct } from '../format';
+import { addressLines, date, inr, pct } from '../format';
 import type { InvoiceContent } from '../types';
+import { PrivateImage } from './files';
 
 /*
  * The tax invoice on the page, laid out as its PDF (invoice_api, src/pdf/tax-invoice.ts) and the sample the client gave. Every
@@ -30,7 +31,8 @@ const Lines = ({ of }: { of: (string | null | undefined | false)[] }) => (
   </>
 );
 
-export function InvoiceSheet({ c, cancelled }: { c: InvoiceContent; cancelled?: boolean }) {
+/* `id`: of the invoice, whose logo is the one it was issued with. */
+export function InvoiceSheet({ id, c, cancelled }: { id: string; c: InvoiceContent; cancelled?: boolean }) {
   const { seller: s, buyer: b, line: l, tax: t } = c;
   const unit = UNIT[l.pricing_method] ?? 'Unit';
   const many = l.pricing_method === 'PER_MONTH' || l.pricing_method === 'PER_DAY';
@@ -44,26 +46,33 @@ export function InvoiceSheet({ c, cancelled }: { c: InvoiceContent; cancelled?: 
             CANCELLED
           </p>
         ) : null}
-        <h2>{c.title}</h2>
-        <div className="sheet-head">
-          <address>
-            <b>{s.name}</b>
-            <Lines of={[s.address, unlessIn(s.address, s.state)]} />
-            {s.gstin ? <b>GSTIN No. : {s.gstin}</b> : null}
-            {s.pan ? <b>Pan No.- {s.pan}</b> : null}
-          </address>
-          <div className="refs">
-            <b>DATE: {shortDate(c.invoice_date)}</b>
-            <b>INVOICE No. – {c.invoice_number}</b>
-            <b>P.O. No.- {c.po?.number}</b>
-            <b>Vendor Code:- {b.vendor_code}</b>
-            {c.replaces ? <span>Replaces invoice {c.replaces.invoice_number}</span> : null}
+        <div className="sheet-top">
+          <div className="sheet-title">
+            <div>{s.logo_document_id ? <PrivateImage path={`/invoices/${id}/logo`} version={s.logo_document_id} alt={`Logo of ${s.name}`} className="sheet-logo" /> : null}</div>
+            <h2>{c.title}</h2>
+          </div>
+          <div className="sheet-head">
+            <address>
+              <b>{s.name}</b>
+              <Lines of={[...addressLines(s.address), unlessIn(s.address, s.state)]} />
+              {s.gstin ? <b>GSTIN No. : {s.gstin}</b> : null}
+              {s.pan ? <b>Pan No.- {s.pan}</b> : null}
+            </address>
+            <div className="refs">
+              <b>DATE: {shortDate(c.invoice_date)}</b>
+              <b>INVOICE No. – {c.invoice_number}</b>
+              <b>P.O. No.- {c.po?.number}</b>
+              <span>
+                <strong>Vendor Code:-</strong> {b.vendor_code}
+              </span>
+              {c.replaces ? <span>Replaces invoice {c.replaces.invoice_number}</span> : null}
+            </div>
           </div>
         </div>
         <address className="bill-to">
           <b>BILL TO:</b>
           <b>{b.name}</b>
-          <Lines of={[b.billing_address, unlessIn(b.billing_address, b.state), unlessIn(b.billing_address, b.country)]} />
+          <Lines of={[...addressLines(b.billing_address), unlessIn(b.billing_address, b.state), unlessIn(b.billing_address, b.country)]} />
           {b.gstin ? <b>Gst No.- {b.gstin}</b> : null}
           {b.buyer_name ? <b>Buyer Name :- {b.buyer_name}</b> : null}
           {t.supply_type === 'INTER_STATE' ? (

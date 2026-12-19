@@ -9,10 +9,10 @@ import type { Notification } from '../types';
 
 /* What each kind is called here, and the colour of its state. */
 const KINDS: Record<string, [label: string, status: string]> = {
-  BATCH_WAITING: ['To configure', 'DUE'],
+  BATCH_WAITING: ['To configure', 'PENDING'],
   BATCH_STARTED: ['Course started', 'ACTIVE'],
   BATCH_ENDED: ['Course ended', 'ACTIVE'],
-  BATCH_CHANGED: ['To review', 'DUE'],
+  BATCH_CHANGED: ['To review', 'PENDING'],
   STUDENTS_CHANGED: ['Students changed', 'UPCOMING'],
   INVOICE_ISSUED: ['Invoice issued', 'GENERATED'],
   INVOICE_FAILED: ['Not issued', 'FAILED'],

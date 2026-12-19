@@ -170,7 +170,8 @@ main:focus { outline: none; }
 .card h3, .modal form h3 { font-size: 14.5px; color: var(--brand-800); margin: 18px 0 8px; }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; align-items: start; }
 .cols.wide-left { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); }
-@media (max-width: 1100px) { .cols, .cols.wide-left { grid-template-columns: minmax(0, 1fr); } }
+.cols.wide-left.invoice { grid-template-columns: minmax(0, 1fr) 300px; }
+@media (max-width: 1100px) { .cols, .cols.wide-left, .cols.wide-left.invoice { grid-template-columns: minmax(0, 1fr); } }
 .details { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 20px; }
 .details dt { font-size: 12.5px; color: var(--muted); }
 .details dd { font-weight: 600; overflow-wrap: anywhere; }
@@ -226,7 +227,7 @@ main:focus { outline: none; }
 .form-grid + h3, .card .form-grid + .form-grid { margin-top: 18px; }
 @media (max-width: 720px) { .form-grid, .form-grid.three { grid-template-columns: minmax(0, 1fr); } }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.field > label, .filter > label, fieldset > legend { font-size: 12.5px; font-weight: 650; color: var(--text-2); }
+.field > label, .field > .label, .filter > label, fieldset > legend { font-size: 12.5px; font-weight: 650; color: var(--text-2); }
 .req { color: var(--red); }
 .inp { width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text); }
 input.inp, select.inp { height: 40px; }
@@ -340,15 +341,18 @@ a.tile:hover { border-color: var(--brand-500); }
 .ms .log { display: block; margin: 2px 0; font-size: 12px; }
 .ms .ms-why { margin-top: 5px; }
 .ms.PAID { border-left-color: var(--green); }
-.ms.DUE { border-left-color: var(--saffron); }
 .ms.UPCOMING { border-left-color: var(--violet); }
 .ms.GENERATED, .ms.PARTIALLY_PAID { border-left-color: var(--blue); }
-.ms.OVERDUE { border-left-color: var(--red); }
+/* Due to be invoiced, or its payment late: red, so it is seen first. */
+.ms.DUE, .ms.OVERDUE { border-color: var(--red-line); border-left-color: var(--red); background: var(--red-bg); }
+.ms.DUE .badge.red, .ms.OVERDUE .badge.red { background: var(--red); color: var(--on-brand); }
 .blockers { margin: 0; padding-left: 18px; font-size: 13.5px; }
 .money-sum { width: 100%; border-collapse: collapse; }
 .money-sum td { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .money-sum td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .money-sum tr.sum td { border-bottom: 0; font-weight: 700; color: var(--brand-800); }
+.logo-thumb { display: block; max-width: 96px; max-height: 36px; }
+.logo-field { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .logo-preview { max-width: 200px; max-height: 80px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface); }
 .item-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
 .item-card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
@@ -363,35 +367,43 @@ a.tile:hover { border-color: var(--brand-500); }
 .mails li + li { margin-top: 10px; }
 .mails small { display: block; }
 
-/* ── The tax invoice, as its PDF shows it: black on white, in every theme ── */
-.sheet-wrap { overflow-x: auto; margin-bottom: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
-.sheet { position: relative; min-width: 680px; padding: 26px 24px 30px; color: #000; font: 13px/1.35 Arial, Helvetica, sans-serif; }
-.sheet h2 { margin-bottom: 16px; color: #000; font-size: 20px; text-align: center; }
+/* ── The tax invoice, as its PDF shows it: black on white, in every theme ──
+   An A4 page in the measures of the PDF (595 points wide, invoice_api, src/pdf/tax-invoice.ts). One point grows and shrinks with
+   the room there is, so the page keeps its proportions; on a phone it is scrolled sideways. */
+.sheet-wrap { container-type: inline-size; overflow-x: auto; margin-bottom: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+.sheet { --pt: clamp(1.05px, 100cqi / 595.5, 1.45px); position: relative; width: calc(var(--pt) * 595); margin: 0 auto; padding: calc(var(--pt) * 20) calc(var(--pt) * 26) calc(var(--pt) * 30); color: #000; font: calc(var(--pt) * 9)/1.35 Arial, Helvetica, sans-serif; }
 .sheet b, .sheet .line, .sheet .refs span { display: block; }
-.sheet address { font-style: normal; white-space: pre-line; }
-.sheet-head { display: flex; justify-content: space-between; gap: 24px; padding: 0 16px; }
-.sheet-head address { max-width: 56%; }
-.sheet .refs { flex: none; width: 210px; padding-top: 22px; overflow-wrap: anywhere; }
-.sheet .bill-to { max-width: 66%; margin: 26px 0 6px 32px; }
+/* The seller and the logo from one edge, the references from another; room below, then BILL TO set in. */
+.sheet-top { min-height: calc(var(--pt) * 176); padding: 0 0 calc(var(--pt) * 24) calc(var(--pt) * 16); }
+.sheet-title { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin: 0 0 calc(var(--pt) * 10) calc(var(--pt) * -16); }
+.sheet-title > div { padding-left: calc(var(--pt) * 16); }
+.sheet .sheet-logo { display: block; max-width: calc(var(--pt) * 150); max-height: calc(var(--pt) * 50); }
+.sheet h2 { margin: 0; color: #000; font-size: calc(var(--pt) * 14.5); text-align: center; }
+.sheet address, .sheet .refs { font-size: calc(var(--pt) * 9.5); font-style: normal; line-height: 1.37; }
+.sheet-head { display: flex; justify-content: space-between; gap: calc(var(--pt) * 14); }
+.sheet-head address { min-width: 0; }
+.sheet .refs { flex: none; width: max-content; min-width: calc(var(--pt) * 152); max-width: 50%; padding-top: calc(var(--pt) * 20); overflow-wrap: anywhere; }
+.sheet .bill-to { max-width: calc(var(--pt) * 400); margin: 0 0 calc(var(--pt) * 6) calc(var(--pt) * 31); }
 .sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; border-block: 2px solid #000; }
-.sheet th, .sheet td { padding: 5px; border-inline: 1px solid #000; vertical-align: top; overflow-wrap: anywhere; }
-.sheet th { padding-inline: 2px; font-size: 12px; text-align: center; }
-.sheet th:nth-child(1) { width: 9%; }
-.sheet th:nth-child(2) { width: 29%; }
-.sheet th:nth-child(3) { width: 10%; }
-.sheet th:nth-child(4), .sheet th:nth-child(6) { width: 13%; }
-.sheet th:nth-child(5) { width: 12.5%; }
+.sheet th, .sheet td { padding: calc(var(--pt) * 4); border-inline: 1px solid #000; vertical-align: top; overflow-wrap: anywhere; }
+.sheet th { height: calc(var(--pt) * 42); padding-inline: calc(var(--pt) * 2); font-size: calc(var(--pt) * 8.2); text-align: center; }
+.sheet th:nth-child(1) { width: 8.7%; }
+.sheet th:nth-child(2) { width: 29.2%; }
+.sheet th:nth-child(3) { width: 9.6%; }
+.sheet th:nth-child(4) { width: 13.1%; }
+.sheet th:nth-child(5) { width: 12.6%; }
+.sheet th:nth-child(6) { width: 12.8%; }
 .sheet thead tr { border-bottom: 1px solid #000; }
-.sheet tbody td { height: 108px; }
+.sheet tbody td { height: calc(var(--pt) * 82); }
 .sheet tfoot td { border-top: 2px solid #000; font-weight: 700; }
 .sheet .mid { text-align: center; }
-.sheet .amt { text-align: right; font-variant-numeric: tabular-nums; }
-.sheet > p { margin-top: 5px; }
-.sheet .bank { margin: 8px 0 0 8px; }
-.sheet .signed { margin: 46px 32px 0 auto; width: 280px; text-align: right; }
-.sheet .terms { margin-top: 18px; font-size: 12px; }
-.sheet .foot { margin-top: 18px; font-size: 12px; text-align: center; }
-.sheet .stamp { position: absolute; top: 44%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); color: rgba(179, 39, 30, 0.16); font-size: 84px; font-weight: 700; letter-spacing: 6px; pointer-events: none; }
+.sheet .amt { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet > p { margin-top: calc(var(--pt) * 4); }
+.sheet .bank { margin: calc(var(--pt) * 6) 0 0 calc(var(--pt) * 6); }
+.sheet .signed { margin: calc(var(--pt) * 34) calc(var(--pt) * 30) 0 auto; width: calc(var(--pt) * 200); text-align: right; }
+.sheet .terms, .sheet .foot { margin-top: calc(var(--pt) * 14); font-size: calc(var(--pt) * 8); }
+.sheet .foot { text-align: center; }
+.sheet .stamp { position: absolute; top: 44%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); color: rgba(179, 39, 30, 0.16); font-size: calc(var(--pt) * 58); font-weight: 700; letter-spacing: calc(var(--pt) * 4); pointer-events: none; }
 pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
 .change { font-size: 13px; overflow-wrap: anywhere; }
 .change del { color: var(--muted); }

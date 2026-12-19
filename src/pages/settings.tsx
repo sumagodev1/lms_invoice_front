@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { api } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { api, messageOf } from '../api';
 import { PrivateImage, UploadButton } from '../components/files';
 import { CheckField, ConfirmDialog, Field, FormBox, FormDialog, orNull, SelectField, TextField, useForm, whole, type Form } from '../components/form';
 import { Table } from '../components/table';
@@ -82,7 +82,7 @@ function Companies() {
               { key: 'state', label: 'State', cell: (c) => `${c.state} (${c.state_code})` },
               { key: 'gstin', label: 'GSTIN', cell: (c) => c.gstin ?? '–' },
               { key: 'bank', label: 'Bank', cell: (c) => (c.bank_name ? (<>{c.bank_name}<small>{c.bank_ifsc}</small></>) : '–') },
-              { key: 'logo', label: 'Logo', cell: (c) => (c.logo_document_id ? 'Yes' : 'No') },
+              { key: 'logo', label: 'Logo', cell: (c) => (c.logo_document_id ? <PrivateImage path={`/company-profiles/${c.id}/logo`} version={c.logo_document_id} alt={`Logo of ${c.name}`} className="logo-thumb" /> : 'None') },
               { key: 'status', label: 'Status', cell: (c) => <OnOff on={c.is_active} /> },
               ...(may
                 ? [
@@ -95,7 +95,7 @@ function Companies() {
                             Edit
                           </button>
                           <button type="button" className="btn ghost sm" onClick={() => setLogo(c.id)}>
-                            Logo
+                            {c.logo_document_id ? 'Logo' : 'Add logo'}
                           </button>
                           {!c.is_default && c.is_active ? <MakeDefault path={`/company-profiles/${c.id}/make-default`} name={c.name} text="New tax invoices name it as the seller." onDone={done} /> : null}
                         </div>
@@ -107,7 +107,7 @@ function Companies() {
           />
         )}
       </Ready>
-      {edit ? <CompanyDialog row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={done} /> : null}
+      {edit ? <CompanyDialog row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={done} reload={list.reload} /> : null}
       {shown ? <LogoDialog c={shown} onClose={() => setLogo(null)} onDone={done} reload={list.reload} /> : null}
     </Card>
   );
@@ -132,11 +132,28 @@ function Place<T extends { state: string; state_code: string; country: string; g
   );
 }
 
-function CompanyDialog({ row, onClose, onDone }: { row: CompanyProfile | null; onClose: () => void; onDone: (m: string) => void }) {
+function CompanyDialog({ row, onClose, onDone, reload }: { row: CompanyProfile | null; onClose: () => void; onDone: (m: string) => void; reload: () => void }) {
   const form = useForm(fill(COMPANY, row));
+  const [logo, setLogo] = useState<File | null>(null);
+  /* Saved, but its logo was not: trying again changes this company and does not add it twice. */
+  const saved = useRef(row?.id ?? null);
+  const save = async () => {
+    const r = saved.current ? await api.put<CompanyProfile>(`/company-profiles/${saved.current}`, bodyOf(form.values)) : await api.post<CompanyProfile>('/company-profiles', bodyOf(form.values));
+    saved.current = r.data.id;
+    if (logo) {
+      try {
+        await api.upload(`/company-profiles/${r.data.id}/logo`, logo);
+      } catch (e) {
+        reload();
+        throw new Error(`The company is saved, but not its logo: ${messageOf(e)}`);
+      }
+    }
+    onDone(logo ? `${r.message}, with its logo` : r.message);
+  };
   return (
-    <FormDialog title={row ? `Edit ${row.name}` : 'Add company profile'} size="wide" form={form} onClose={onClose} save={async () => onDone((row ? await api.put(`/company-profiles/${row.id}`, bodyOf(form.values)) : await api.post('/company-profiles', bodyOf(form.values))).message)}>
+    <FormDialog title={row ? `Edit ${row.name}` : 'Add company profile'} size="wide" form={form} onClose={onClose} save={save}>
       <div className="form-grid">
+        <LogoField row={row} file={logo} pick={setLogo} />
         <TextField form={form} name="name" label="Company name" required wide maxLength={200} />
         <TextField form={form} name="address" label="Registered address" required wide rows={3} maxLength={600} />
         <Place form={form} gst="GSTIN" />
@@ -162,13 +179,54 @@ function CompanyDialog({ row, onClose, onDone }: { row: CompanyProfile | null; o
   );
 }
 
+const LOGO_HINT = 'PNG or JPG, at most 2 MB. Printed at the top left of new invoices; those already issued do not change.';
+/* The logo in the company's form: chosen here, sent when the form is saved. */
+function LogoField({ row, file, pick }: { row: CompanyProfile | null; file: File | null; pick: (f: File | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) return setUrl(null);
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  const choose = (f: File | undefined) => {
+    if (input.current) input.current.value = '';
+    if (!f) return;
+    const no = !/\.(png|jpe?g)$/i.test(f.name) ? 'The logo must be a PNG or JPG file.' : f.size > 2 * 1024 * 1024 ? 'The logo is larger than 2 MB.' : null;
+    setWrong(no);
+    if (!no) pick(f);
+  };
+  const has = !!file || !!row?.logo_document_id;
+  return (
+    <div className="field wide">
+      <span id="logo-label" className="label">Logo on the invoice</span>
+      <div className="logo-field" role="group" aria-labelledby="logo-label" aria-describedby="logo-hint">
+        {url ? <img className="logo-preview" src={url} alt="The logo chosen" /> : row?.logo_document_id ? <PrivateImage path={`/company-profiles/${row.id}/logo`} version={row.logo_document_id} alt={`Logo of ${row.name}`} /> : null}
+        <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>
+          {has ? 'Choose another logo' : 'Choose a logo'}
+        </button>
+        {file ? (
+          <button type="button" className="link-btn" onClick={() => pick(null)}>
+            Do not use {file.name}
+          </button>
+        ) : null}
+        <input ref={input} type="file" hidden accept=".png,.jpg,.jpeg" data-testid="logo-file" onChange={(e) => choose(e.target.files?.[0])} />
+      </div>
+      {wrong ? <span className="err" role="alert">{wrong}</span> : null}
+      <span id="logo-hint" className="hint">{LOGO_HINT}</span>
+    </div>
+  );
+}
+
 function LogoDialog({ c, onClose, onDone, reload }: { c: CompanyProfile; onClose: () => void; onDone: (m: string) => void; reload: () => void }) {
   const { busy, error, run } = useAction();
   return (
     <Modal title={`Logo of ${c.name}`} onClose={onClose}>
       {error ? <Notice tone="error">{error.message}</Notice> : null}
       <p className="dialog-text">{c.logo_document_id ? <PrivateImage path={`/company-profiles/${c.id}/logo`} version={c.logo_document_id} alt={`Logo of ${c.name}`} /> : 'No logo yet.'}</p>
-      <p className="hint">PNG or JPG, at most 2 MB. It is printed on new invoices; those already issued do not change.</p>
+      <p className="hint">{LOGO_HINT}</p>
       <div className="actions">
         {c.logo_document_id ? (
           <button type="button" className="btn danger" disabled={busy} onClick={() => void run(async () => onDone((await api.del(`/company-profiles/${c.id}/logo`)).message))}>
@@ -334,6 +392,7 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
           <TextField form={form} name="upcoming_window_days" label="Upcoming from (days before the expected date)" inputMode="numeric" required disabled={!may} />
           <SelectField form={form} name="invoice_quantity_default" label="First invoice quantity" disabled={!may} options={[{ value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }, { value: 'ORIGINAL', label: 'The batch quantity' }]} />
           <SelectField form={form} name="po_quantity_basis" label="A purchase order is valued on" disabled={!may} options={[{ value: 'ORIGINAL', label: 'The batch quantity' }, { value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }]} />
+          <CheckField form={form} name="invoice_needs_verification" label="An invoice waits until the verifications of its milestone are approved" disabled={!may} hint="Off: Generate invoice is on as soon as the Annexure's own condition is met, such as its day. A placement milestone always needs its placement figures." />
           <CheckField form={form} name="verification_self_approval" label="Who submitted a verification may also approve it" disabled={!may} wide={false} />
         </div>
         <h3>Invoices</h3>

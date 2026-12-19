@@ -58,7 +58,7 @@ export function PdfDialog({ title, path, query, onClose }: { title: string; path
 }
 
 /* An image behind the session (a logo). */
-export function PrivateImage({ path, alt, version }: { path: string; alt: string; version: string }) {
+export function PrivateImage({ path, alt, version, className = 'logo-preview' }: { path: string; alt: string; version: string; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let made = '';
@@ -75,7 +75,7 @@ export function PrivateImage({ path, alt, version }: { path: string; alt: string
       if (made) URL.revokeObjectURL(made);
     };
   }, [path, version]);
-  return url ? <img className="logo-preview" src={url} alt={alt} /> : null;
+  return url ? <img className={className} src={url} alt={alt} /> : null;
 }
 
 const MB = 1024 * 1024;

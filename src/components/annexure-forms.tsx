@@ -168,7 +168,7 @@ export function Automation({ a, put, may, mailReady }: { a: AnnexureType; put: (
         }
       >
         <div className="form-grid">
-          <CheckField form={form} name="auto_invoice" label="Issue the invoices of this Annexure automatically" disabled={!may} hint="An invoice still waits for the verifications its milestone needs, such as placement. One that was cancelled is never issued again by itself." />
+          <CheckField form={form} name="auto_invoice" label="Issue the invoices of this Annexure automatically" disabled={!may} hint="Each is issued within a minute once its day is reached and nothing else is needed; nobody checks it here first. One that was cancelled is never issued again by itself." />
           <TextField form={form} name="invoice_mail_to" label="Mail the invoices to" disabled={!may} maxLength={1500} placeholder="accounts@example.com, head@example.com" hint="One or more mail IDs, separated by commas. Automatic invoices go only to these, never to the client. Empty: no mail." />
           <TextField form={form} name="reminder_days" label="Remind this many days before" inputMode="numeric" disabled={!may} hint="In the notifications: before an invoice is due, when it is due, and when its payment is late. Empty: no reminders." />
         </div>

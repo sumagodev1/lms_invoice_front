@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
-import { PdfDialog } from '../components/files';
+import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { ConfirmDialog, FormDialog, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
@@ -120,7 +120,7 @@ const Totals = ({ t }: { t: GridTotals }) => (
         ['Of it overdue', inr(t.overdue)],
       ] as const
     ).map(([name, value]) => (
-      <div key={name} className={name === 'Of it overdue' && t.overdue !== '0.00' ? 'tile bad' : 'tile'}>
+      <div key={name} className={(name === 'Of it overdue' && t.overdue !== '0.00') || (name === 'Ready to generate' && t.ready) ? 'tile bad' : 'tile'}>
         <span>{name}</span>
         <b>{value}</b>
       </div>
@@ -175,9 +175,12 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
               </button>
             ) : null}
             {can('invoices.download') ? (
-              <button type="button" className="btn ghost sm" onClick={() => open('pdf')} aria-label={`View invoice: ${of}`}>
-                View invoice
-              </button>
+              <>
+                <button type="button" className="btn ghost sm" onClick={() => open('pdf')} aria-label={`View invoice: ${of}`}>
+                  View invoice
+                </button>
+                <DownloadButton path={`/invoices/${m.invoice.id}/download`}>Download</DownloadButton>
+              </>
             ) : null}
           </div>
         </>
@@ -209,7 +212,7 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
             <p id={why} className="ms-why" title={m.blockers.join('\n')}>
               {m.blockers[0]}
               {m.blockers.length > 1 ? ` and ${m.blockers.length - 1} more` : ''}
-              {m.status === 'DUE' && can('batches.view') && can('verifications.create') ? (
+              {m.status === 'DUE' && m.blockers.some((x) => /verification|placement|document/i.test(x)) && can('batches.view') && can('verifications.create') ? (
                 <>
                   {'. '}
                   <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Verifications of ${b.name}`}>
@@ -317,6 +320,8 @@ export function MilestonePage() {
   const toast = useToast();
   const details = useLoad<MilestoneDetails>(`/batch-milestones/${id}/details`);
   const [dialog, setDialog] = useState<'generate' | 'quantity' | 'payment' | 'pdf' | null>(null);
+  /* The invoice just generated: shown at once, with its download. */
+  const [pdf, setPdf] = useState<{ id: string; invoice_number: string } | null>(null);
   const close = () => setDialog(null);
   const done = (message: string) => {
     toast(message);
@@ -367,7 +372,7 @@ export function MilestonePage() {
                       ['Condition', m.eligibility_condition],
                       ['Share of the fee', pct(m.percentage)],
                       ['Expected date', date(m.expected_date)],
-                      ['Verifications needed', m.required_verifications.map(label).join(', ')],
+                      ['Verifications needed', m.required_verifications.map(label).join(', ') || 'None'],
                       m.placement_threshold ? ['Placement needed', pct(m.placement_threshold)] : null,
                       ['Still needed', <StillNeeded key="n" m={m} />],
                     ]}
@@ -464,9 +469,10 @@ export function MilestonePage() {
                 <QuantityHistory rows={d.quantity_history} />
               </Card>
             ) : null}
-            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} onCount={() => setDialog('quantity')} /> : null}
+            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} onCount={() => setDialog('quantity')} /> : null}
             {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
             {dialog === 'payment' && inv ? <AddPayment invoice={inv} onClose={close} onDone={done} /> : null}
+            {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
             {dialog === 'pdf' && inv ? <PdfDialog title={`Tax invoice ${inv.invoice_number}`} path={`/invoices/${inv.id}/download`} query={{ inline: true }} onClose={close} /> : null}
           </>
         );

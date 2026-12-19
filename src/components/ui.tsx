@@ -147,9 +147,9 @@ export const Details = ({ items }: { items: ([string, ReactNode] | null | false 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'violet';
 const TONES: Record<string, Tone> = {
   PAID: 'green', ACTIVE: 'green', APPROVED: 'green', SUCCESS: 'green', ACCEPTED: 'green', OK: 'green', ISSUED: 'green', SENT: 'green',
-  DUE: 'amber', SUBMITTED: 'amber', PARTIAL: 'amber', OPEN: 'amber', DRAFT: 'amber', PENDING: 'amber', UPCOMING: 'violet', EXPECTED_NOT_INVOICED: 'violet',
+  SUBMITTED: 'amber', PARTIAL: 'amber', OPEN: 'amber', DRAFT: 'amber', PENDING: 'amber', UPCOMING: 'violet', EXPECTED_NOT_INVOICED: 'violet',
   GENERATED: 'blue', PAYMENT_PENDING: 'blue', PARTIALLY_PAID: 'blue', INVOICED_PAYMENT_PENDING: 'blue', RUNNING: 'blue', SENDING: 'blue',
-  OVERDUE: 'red', REJECTED: 'red', FAILED: 'red', ERROR: 'red', REVERSED: 'red',
+  DUE: 'red', OVERDUE: 'red', REJECTED: 'red', FAILED: 'red', ERROR: 'red', REVERSED: 'red',
   NOT_DUE: 'grey', NOT_ELIGIBLE: 'grey', CANCELLED: 'grey', INACTIVE: 'grey', WITHDRAWN: 'grey', DISMISSED: 'grey', REVERSAL: 'grey',
 };
 export const Badge = ({ status, children, title }: { status: string | null | undefined; children?: ReactNode; title?: string }) =>

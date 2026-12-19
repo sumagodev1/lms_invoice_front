@@ -127,3 +127,23 @@ export const actionLabel = (action: string): string => {
 /* approved_quantity → Approved quantity. */
 export const fieldLabel = (key: string): string => sentence(key.replace(/_id$/, '').replaceAll('_', ' '));
 export const duration = (value: number | null, unit: string | null): string => (value && unit ? `${value} ${value === 1 ? unit.toLowerCase().replace(/s$/, '') : unit.toLowerCase()}` : '–');
+
+/*
+ * An address as it is printed: the line breaks that were entered stay, without stray spaces; a longer line is broken after its
+ * commas. The PDF does the same (invoice_api, src/lib/format.ts).
+ */
+export const addressLines = (address: string, most = 40): string[] =>
+  address
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .flatMap((l) => {
+      if (l.length <= most) return [l];
+      const out: string[] = [];
+      for (const part of l.replace(/,\s+|,(?=\D)/g, ',\n').split('\n')) {
+        const last = out[out.length - 1];
+        if (last !== undefined && last.length + 1 + part.length <= most) out[out.length - 1] = `${last} ${part}`;
+        else out.push(part);
+      }
+      return out;
+    });

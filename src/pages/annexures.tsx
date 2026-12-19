@@ -8,7 +8,7 @@ import { Badge, Card, Icon, Notice, OnOff, PageHead, Ready, useToast } from '../
 import { count, date, label, pct, today } from '../format';
 import { useAction, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureRules, AnnexureType, MilestoneConfig, MilestoneItem } from '../types';
+import type { AnnexureRules, AnnexureType, MilestoneConfig, MilestoneItem, Settings as GeneralSettings } from '../types';
 import { period } from './financials';
 import { KINDS } from './verifications';
 
@@ -88,17 +88,19 @@ export function AnnexuresPage() {
 export function AnnexurePage() {
   const { id } = useParams();
   const list = useLoad<AnnexureType[], { mail_configured: boolean }>('/annexure-types');
+  /* Whether invoices wait for verifications at all (Company and Settings, Invoicing rules). */
+  const verify = useLoad<GeneralSettings>('/settings').data?.invoice_needs_verification ?? false;
   return (
     <Ready of={list}>
       {(rows, meta) => {
         const a = rows.find((x) => x.id === id);
-        return a ? <Annexure key={a.id} a={a} mailReady={meta?.mail_configured ?? true} put={(next) => list.put(rows.map((x) => (x.id === next.id ? next : x)))} /> : <Notice tone="error">This Annexure type does not exist.</Notice>;
+        return a ? <Annexure key={a.id} a={a} verify={verify} mailReady={meta?.mail_configured ?? true} put={(next) => list.put(rows.map((x) => (x.id === next.id ? next : x)))} /> : <Notice tone="error">This Annexure type does not exist.</Notice>;
       }}
     </Ready>
   );
 }
 
-function Annexure({ a, put, mailReady }: { a: AnnexureType; put: (a: AnnexureType) => void; mailReady: boolean }) {
+function Annexure({ a, put, mailReady, verify }: { a: AnnexureType; put: (a: AnnexureType) => void; mailReady: boolean; verify: boolean }) {
   const can = useCan();
   const configs = useLoad<MilestoneConfig[]>(can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: a.id });
   /* In force now or later, and the drafts being prepared. */
@@ -118,11 +120,11 @@ function Annexure({ a, put, mailReady }: { a: AnnexureType; put: (a: AnnexureTyp
             ) : null
           }
         >
-          <Ready of={configs}>{() => (current.length ? current.map((s) => <Plan key={s.id} s={s} rules={a.rules} newest={!current.some((x) => x.program_id === s.program_id && x.course_id === s.course_id && x.version > s.version)} onChanged={configs.reload} />) : <p className="muted">No payment terms yet, for example 50% on the first day, 40% on the 15th day and 10% on placement. Batches of this Annexure cannot be invoiced until there are some.</p>)}</Ready>
+          <Ready of={configs}>{() => (current.length ? current.map((s) => <Plan key={s.id} s={s} rules={a.rules} verify={verify} newest={!current.some((x) => x.program_id === s.program_id && x.course_id === s.course_id && x.version > s.version)} onChanged={configs.reload} />) : <p className="muted">No payment terms yet, for example 50% on the first day, 40% on the 15th day and 10% on placement. Batches of this Annexure cannot be invoiced until there are some.</p>)}</Ready>
         </Card>
       ) : null}
       <Automation a={a} put={put} may={can('annexure_config.configure')} mailReady={mailReady} />
-      <Settings a={a} put={put} active={(configs.data ?? []).filter((s) => s.status === 'ACTIVE')} />
+      <Settings a={a} put={put} verify={verify} active={(configs.data ?? []).filter((s) => s.status === 'ACTIVE')} />
     </>
   );
 }
@@ -138,7 +140,7 @@ export const expected = (i: MilestoneItem): string => {
 };
 
 /* One milestone configuration as it is. The newest of its program or course can be changed: by a new version, prepared as a draft. */
-function Plan({ s, rules, newest, onChanged }: { s: MilestoneConfig; rules: AnnexureRules; newest: boolean; onChanged: () => void }) {
+function Plan({ s, rules, verify, newest, onChanged }: { s: MilestoneConfig; rules: AnnexureRules; verify: boolean; newest: boolean; onChanged: () => void }) {
   const can = useCan();
   const go = useNavigate();
   const toast = useToast();
@@ -195,11 +197,11 @@ function Plan({ s, rules, newest, onChanged }: { s: MilestoneConfig; rules: Anne
             key: 'needs',
             label: 'Needs',
             cell: (i) => {
-              const kinds = KINDS.filter((k) => i.required_verifications.includes(k) || rules.milestone_types[i.eligibility_type]?.includes(k)).map(label);
-              const more = [i.placement_threshold ? `Placement of at least ${pct(i.placement_threshold)}` : '', ...i.required_documents.map((d) => d.label)].filter(Boolean);
+              const kinds = KINDS.filter((k) => (verify || k === 'PLACEMENT') && (i.required_verifications.includes(k) || rules.milestone_types[i.eligibility_type]?.includes(k))).map(label);
+              const more = [i.placement_threshold ? `Placement of at least ${pct(i.placement_threshold)}` : '', ...(verify || kinds.length ? i.required_documents.map((d) => d.label) : [])].filter(Boolean);
               return (
                 <>
-                  {kinds.length ? `${kinds.join(', ')} verified` : 'No verification'}
+                  {kinds.length ? `${kinds.join(', ')} verified` : verify ? 'No verification' : 'Only its day'}
                   {more.length ? <small>{more.join(', ')}</small> : null}
                 </>
               );
@@ -232,7 +234,7 @@ const valuesOf = (a: AnnexureType): Values => ({
 });
 const rulesOf = (v: Values): AnnexureRules => ({ milestone_types: v.types, first_milestone: v.first_milestone || null, placement_last: v.placement_last });
 
-function Settings({ a, put, active }: { a: AnnexureType; put: (a: AnnexureType) => void; active: MilestoneConfig[] }) {
+function Settings({ a, put, active, verify }: { a: AnnexureType; put: (a: AnnexureType) => void; active: MilestoneConfig[]; verify: boolean }) {
   const may = useCan()('annexure_config.configure');
   const toast = useToast();
   const [saved, setSaved] = useState(() => valuesOf(a));
@@ -282,6 +284,11 @@ function Settings({ a, put, active }: { a: AnnexureType; put: (a: AnnexureType) 
         <p className="muted small" style={{ marginBottom: 10 }}>
           Tick the types its milestones may be of. One milestone can ask for more verifications and documents under Milestones.
         </p>
+        {verify ? null : (
+          <Notice tone="info">
+            Invoices do not wait for these verifications now: an invoice can be generated as soon as its day is reached. Only a placement milestone still needs its placement figures. To ask for all of them again, switch that on in <Link to="/settings?tab=rules">Company and Settings, Invoicing rules</Link>.
+          </Notice>
+        )}
         <TypeGrid form={form} disabled={!may} active={active} />
         {form.errors.types ? <div className="err" role="alert">{form.errors.types}</div> : null}
 

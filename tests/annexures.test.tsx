@@ -42,12 +42,21 @@ describe('an Annexure', () => {
     const calls = page({ 'POST /milestone-configs/c1/new-version': { message: 'New draft version created', data: { id: 'c2' } } }, ...all);
     const table = within(await screen.findByRole('table', { name: 'Milestones of Usual, version 1' }));
     expect(table.getByText('After 50% of the duration')).toBeInTheDocument();
-    expect(table.getByText('Mid-course verified')).toBeInTheDocument();
+    /* Nothing is verified before an invoice, but for the placement. */
+    expect(table.getByText('Only its day')).toBeInTheDocument();
+    expect(table.getByText('Placement verified')).toBeInTheDocument();
     expect(table.getByText('Placement of at least 75%')).toBeInTheDocument();
+    expect(screen.getByText(/Invoices do not wait for these verifications now/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change the milestones of Usual' }));
     expect(await screen.findByText('The draft')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent('/config/milestones/c2');
     expect(sent(calls, 'POST')).toHaveLength(1);
+  });
+
+  it('says which verifications are waited for, when the settings ask for them', async () => {
+    page({ 'GET /settings': { data: { invoice_needs_verification: true } } }, ...all);
+    expect(await screen.findByText('Mid-course verified')).toBeInTheDocument();
+    expect(screen.queryByText(/Invoices do not wait for these verifications now/)).not.toBeInTheDocument();
   });
 
   it('offers the draft being prepared instead of another one', async () => {

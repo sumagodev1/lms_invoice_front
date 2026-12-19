@@ -157,7 +157,7 @@ export function InvoicePage() {
               </Notice>
             ) : null}
             <div className="cols wide-left invoice">
-              <InvoiceSheet c={c} cancelled={!issued} />
+              <InvoiceSheet id={i.id} c={c} cancelled={!issued} />
               <div>
                 <Card title="Payment">
                   <table className="money-sum">

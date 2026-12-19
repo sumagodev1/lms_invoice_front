@@ -599,7 +599,7 @@ export function InvoicingDashboardPage() {
         {(b) => (
           <>
             <div className="tiles">
-              <Tile name="Due for invoicing" value={count(b.status_counts.DUE ?? 0)} note="milestones" to={grid('DUE')} />
+              <Tile name="Due for invoicing" value={count(b.status_counts.DUE ?? 0)} bad={!!b.status_counts.DUE} note="milestones" to={grid('DUE')} />
               <Tile name="Invoiced" value={inr(b.invoice_amount)} note={`${count(b.invoices)} ${b.invoices === 1 ? 'invoice' : 'invoices'}`} to={can('invoices.view') ? '/invoices' : undefined} />
               <Tile name="Received" value={inr(b.received)} to={can('payments.view_history') ? '/payments' : undefined} />
               <Tile name="Outstanding" value={inr(b.outstanding)} />
