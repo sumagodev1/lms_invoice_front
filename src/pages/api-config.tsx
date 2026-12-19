@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CheckField, ConfirmDialog, Field, FormBox, orNull, SelectField, TextField, useForm, whole, type Form } from '../components/form';
 import { valueText } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Modal, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
-import { count, dateTime, fieldLabel, label, today } from '../format';
+import { count, dateTime, fieldLabel, label } from '../format';
 import { useAction, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { ApiConfig, SyncLog } from '../types';
@@ -49,19 +49,22 @@ export function ApiList() {
 }
 
 /* ── The form ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+/*
+ * The address and the access are all a connection needs: the list of batches and its fields are recognised from the answer (by the
+ * API, at the first call). A new one takes started batches over by itself.
+ */
 const EMPTY = {
   name: '',
-  base_url: '',
-  endpoint: '',
+  url: '',
   http_method: 'GET',
-  auth_type: 'NONE',
+  auth_type: 'BEARER',
   auth_header_name: '',
   records_path: '',
   date_format: 'YYYY-MM-DD',
-  sync_frequency_minutes: '',
+  sync_frequency_minutes: '1',
   timeout_s: '15',
-  auto_start: false,
-  is_enabled: false,
+  auto_start: true,
+  is_enabled: true,
   request_params: [] as { name: string; value: string }[],
   field_mapping: {} as Record<string, string>,
   /* Write-only: the server never gives stored credentials back. Empty = keep them. */
@@ -71,77 +74,53 @@ const EMPTY = {
   password: '',
 };
 type Values = typeof EMPTY;
+const fullAddress = (c: Pick<ApiConfig, 'base_url' | 'endpoint'>) => (c.endpoint ? `${c.base_url.replace(/\/+$/, '')}/${c.endpoint.replace(/^\/+/, '')}` : c.base_url);
+const recognised = (c: ApiConfig) => ({ records_path: c.records_path, field_mapping: { ...c.field_mapping }, date_format: c.date_format });
 const toForm = (c: ApiConfig): Values => ({
   ...EMPTY,
+  ...recognised(c),
   name: c.name,
-  base_url: c.base_url,
-  endpoint: c.endpoint,
+  url: fullAddress(c),
   http_method: c.http_method,
   auth_type: c.auth_type,
   auth_header_name: c.auth_header_name ?? '',
-  records_path: c.records_path,
-  date_format: c.date_format,
   sync_frequency_minutes: String(c.sync_frequency_minutes ?? ''),
   timeout_s: String(c.timeout_ms / 1000),
   auto_start: c.auto_start,
   is_enabled: c.is_enabled,
   request_params: Object.entries(c.request_params).map(([name, v]) => ({ name, value: String(v ?? '') })),
-  field_mapping: { ...c.field_mapping },
 });
 const MAP: Record<string, string> = {
   external_id: 'Batch id in the API', batch_code: 'Batch code in the API', name: 'Batch name', program_external_id: 'Program id in the API', course_external_id: 'Course id in the API', centre_external_id: 'Centre id in the API',
-  approved_quantity: 'Approved candidates', started_at: 'Started at (date and time)', ended_at: 'Ended at (date and time)',
+  approved_quantity: 'Number of students', started_at: 'Started at (date and time)', ended_at: 'Ended at (date and time)',
 };
-/* What docs/IPP_REQUIREMENT_STARTED_BATCHES.md agrees on: everything but the address and the key. */
-const IPP_PATH = '/ipp/integrations/invoicing/batches';
-const IPP = {
-  endpoint: `/api/v1${IPP_PATH}`, http_method: 'GET', auth_type: 'BEARER', records_path: 'data', date_format: 'YYYY-MM-DD', sync_frequency_minutes: '1', auto_start: true, is_enabled: true,
-  field_mapping: {
-    external_id: 'id', batch_code: 'code', name: 'name', program_code: 'program.code', program_name: 'program.name', course_external_id: 'course.id', course_code: 'course.code', course_name: 'course.name',
-    centre_external_id: 'centre.id', centre_code: 'centre.code', centre_name: 'centre.name', district_name: 'district.name', batch_quantity: 'size', approved_quantity: 'students', start_date: 'start_date', end_date: 'end_date', started_at: 'started_at', ended_at: 'ended_at',
-  } as Record<string, string>,
-} satisfies Partial<Values>;
-
-/*
- * The address as server and path. People paste the whole address of the API as its base URL, also when the path is filled in
- * already: it is taken apart instead of calling a path twice. Parameters behind a "?" become parameters of the request.
- */
-export function address(v: Pick<Values, 'base_url' | 'endpoint' | 'request_params'>): Pick<Values, 'base_url' | 'endpoint' | 'request_params'> {
-  const path = v.endpoint.trim().replace(/^(?=[^/])/, '/');
-  const typed = { base_url: v.base_url.trim(), endpoint: path, request_params: v.request_params };
+const mapLabel = (k: string) => MAP[k] ?? fieldLabel(k);
+/* Server and path are kept apart; what stands behind a "?" is a parameter of the request. */
+export function split(url: string, params: Values['request_params']) {
   let u: URL;
   try {
-    u = new URL(typed.base_url);
+    u = new URL(url.trim());
   } catch {
-    return typed;
+    return { base_url: url.trim(), endpoint: '', request_params: params };
   }
-  const own = u.pathname.replace(/\/+$/, '');
-  const request_params = [...v.request_params, ...[...u.searchParams].filter(([k]) => !v.request_params.some((p) => p.name === k)).map(([name, value]) => ({ name, value }))];
-  if (own && (!path || own.endsWith(path))) return { base_url: u.origin, endpoint: own, request_params };
-  if (own && path.startsWith(`${own}/`)) return { base_url: u.origin, endpoint: path, request_params };
-  return { base_url: u.search ? u.origin + own : typed.base_url, endpoint: path, request_params };
+  return {
+    base_url: u.origin,
+    endpoint: u.pathname === '/' ? '' : u.pathname,
+    request_params: [...params, ...[...u.searchParams].filter(([k]) => !params.some((p) => p.name.trim() === k)).map(([name, value]) => ({ name, value }))],
+  };
 }
-/* Fills in what is known of IPP; what is entered already (name, address, key, parameters) stays. */
-const withIpp = (v: Values): Partial<Values> => {
-  const at = address(v);
-  const whole = at.base_url + at.endpoint;
-  return { ...IPP, name: v.name || 'IPP', ...(whole.includes(IPP_PATH) ? at : address({ ...at, endpoint: at.base_url.replace(/\/+$/, '').endsWith('/api/v1') ? IPP_PATH : IPP.endpoint })) };
-};
-const lacksIpp = (v: Values) => !v.field_mapping.external_id || (/\bipp\b/i.test(v.base_url + v.endpoint) && Object.keys(IPP.field_mapping).some((k) => !v.field_mapping[k]));
-const mapLabel = (k: string) => MAP[k] ?? fieldLabel(k);
 const credentials = (v: Values) =>
   v.auth_type === 'API_KEY_HEADER' && v.key ? { key: v.key } : v.auth_type === 'BEARER' && v.token ? { token: v.token.trim().replace(/^bearer\s+/i, '') } : v.auth_type === 'BASIC' && (v.username || v.password) ? { username: v.username, password: v.password } : undefined;
-const toBody = (typed: Values) => {
-  const v = { ...typed, ...address(typed) };
+const toBody = (v: Values) => {
+  const { request_params, ...at } = split(v.url, v.request_params);
   return {
+    ...at,
     name: v.name,
-    base_url: v.base_url,
-    endpoint: v.endpoint,
     http_method: v.http_method,
     auth_type: v.auth_type,
     auth_header_name: v.auth_type === 'API_KEY_HEADER' ? orNull(v.auth_header_name) : null,
     credentials: credentials(v),
-    request_params: Object.fromEntries(v.request_params.filter((p) => p.name.trim()).map((p) => [p.name.trim(), p.value])),
+    request_params: Object.fromEntries(request_params.filter((p) => p.name.trim()).map((p) => [p.name.trim(), p.value])),
     records_path: v.records_path.trim(),
     field_mapping: Object.fromEntries(Object.entries(v.field_mapping).filter(([, p]) => p.trim()).map(([k, p]) => [k, p.trim()])),
     date_format: v.date_format,
@@ -151,10 +130,15 @@ const toBody = (typed: Values) => {
     is_enabled: v.is_enabled,
   };
 };
+/* The server names the parts of the address; here it is one field. */
+const errorsOf = (e: unknown) => {
+  const { base_url, endpoint, ...rest } = (e as { fields?: () => Record<string, string> }).fields?.() ?? {};
+  return { ...rest, ...(base_url || endpoint ? { url: 'Enter the whole address of the API, beginning with https://' } : {}) };
+};
 
-function Secret({ form, name, label: text, stored }: { form: Form<Values>; name: 'key' | 'token' | 'password'; label: string; stored: boolean }) {
+function Secret({ form, name, label: text, stored, wide }: { form: Form<Values>; name: 'key' | 'token' | 'password'; label: string; stored: boolean; wide?: boolean }) {
   return (
-    <Field label={text} required={!stored} error={form.errors.credentials} hint={stored ? 'Stored encrypted. Leave empty to keep it.' : 'Stored encrypted and never shown again.'}>
+    <Field label={text} wide={wide} required={!stored} error={form.errors.credentials} hint={stored ? 'Stored encrypted. Leave empty to keep it.' : 'Stored encrypted and never shown again.'}>
       {(a) => <input {...a} className="inp" type="password" autoComplete="new-password" value={form.values[name]} onChange={(e) => { form.set(name, e.target.value); form.setErrors({ ...form.errors, credentials: '' }); }} />}
     </Field>
   );
@@ -164,109 +148,116 @@ function Fields({ form, disabled, stored, paths }: { form: Form<Values>; disable
   const v = form.values;
   const fields = useLoad<string[]>('/api-configs/fields');
   const params = v.request_params;
-  const same = stored;
-  const at = address(v);
+  const known = !!v.field_mapping.external_id;
+  /* An error in there must be seen. */
+  const wrong = Object.entries(form.errors).some(([k, m]) => m && /^(field_mapping|request_params|records_path|date_format|timeout|http_method)/.test(k));
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <div className="form-grid" onBlur={() => JSON.stringify(at) !== JSON.stringify({ base_url: v.base_url, endpoint: v.endpoint, request_params: params }) && form.patch(at)}>
-        <TextField form={form} name="name" label="Name" required disabled={disabled} maxLength={120} />
-        <SelectField form={form} name="http_method" label="Method" disabled={disabled} options={[{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }]} />
-        <TextField form={form} name="base_url" label="Base URL" type="url" required disabled={disabled} maxLength={500} placeholder="https://" hint="The whole address of the API can be pasted here." />
-        <TextField form={form} name="endpoint" label="Path" disabled={disabled} maxLength={500} placeholder="/v1/batches" hint={at.base_url ? `Called: ${at.base_url.replace(/\/+$/, '')}${at.endpoint}` : undefined} />
-      </div>
-      <h3>Access</h3>
       <div className="form-grid">
+        <TextField form={form} name="name" label="Name" required disabled={disabled} maxLength={120} placeholder="IPP" />
         <SelectField
           form={form}
           name="auth_type"
           label="Authentication"
           disabled={disabled}
-          options={[{ value: 'NONE', label: 'None' }, { value: 'API_KEY_HEADER', label: 'API key in a header' }, { value: 'BEARER', label: 'Bearer token' }, { value: 'BASIC', label: 'User name and password' }]}
+          options={[{ value: 'BEARER', label: 'Bearer token' }, { value: 'API_KEY_HEADER', label: 'API key in a header' }, { value: 'BASIC', label: 'User name and password' }, { value: 'NONE', label: 'None' }]}
         />
+        <TextField form={form} name="url" label="Address of the API" type="url" required wide disabled={disabled} maxLength={900} placeholder="https://…/api/v1/ipp/integrations/invoicing/batches" />
         {v.auth_type === 'API_KEY_HEADER' ? <TextField form={form} name="auth_header_name" label="Header" required disabled={disabled} placeholder="X-API-Key" maxLength={80} /> : null}
         {disabled ? null : (
           <>
-            {v.auth_type === 'API_KEY_HEADER' ? <Secret form={form} name="key" label="API key" stored={same} /> : null}
-            {v.auth_type === 'BEARER' ? <Secret form={form} name="token" label="Token" stored={same} /> : null}
+            {v.auth_type === 'API_KEY_HEADER' ? <Secret form={form} name="key" label="API key" stored={stored} /> : null}
+            {v.auth_type === 'BEARER' ? <Secret form={form} name="token" label="Token" stored={stored} wide /> : null}
             {v.auth_type === 'BASIC' ? (
               <>
-                <TextField form={form} name="username" label="User name" required={!same} maxLength={200} />
-                <Secret form={form} name="password" label="Password" stored={same} />
+                <TextField form={form} name="username" label="User name" required={!stored} maxLength={200} />
+                <Secret form={form} name="password" label="Password" stored={stored} />
               </>
             ) : null}
           </>
         )}
       </div>
-      <h3>Request</h3>
-      <div className="form-grid">
-        <fieldset className="wide" disabled={disabled}>
-          <legend>Parameters sent with each call</legend>
-          {params.map((p, n) => (
-            <div key={n} className="filters" style={{ marginBottom: 8 }}>
-              <div className="filter">
-                <input className="inp" aria-label={`Name of parameter ${n + 1}`} placeholder="Name" value={p.name} onChange={(e) => form.set('request_params', params.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))} />
-              </div>
-              <div className="filter search">
-                <input className="inp" aria-label={`Value of parameter ${n + 1}`} placeholder="Value" value={p.value} onChange={(e) => form.set('request_params', params.map((x, i) => (i === n ? { ...x, value: e.target.value } : x)))} />
-              </div>
-              {disabled ? null : (
-                <button type="button" className="btn ghost sm clear" onClick={() => form.set('request_params', params.filter((_x, i) => i !== n))}>
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
-          {disabled ? (params.length ? null : <span className="muted small">None.</span>) : (
-            <button type="button" className="link-btn small" onClick={() => form.set('request_params', [...params, { name: '', value: '' }])}>
-              Add a parameter
-            </button>
-          )}
-          {params.some((p) => p.name.trim() === 'started_from') ? <p className="hint">started_from: IPP then gives only the batches that start on that day or later. Without it, it gives every started batch.</p> : null}
-        </fieldset>
-        <TextField form={form} name="records_path" label="Where the records are" disabled={disabled} placeholder="data.batches" hint="The path to the list in the answer. Empty: the answer itself is the list." />
-        <SelectField form={form} name="date_format" label="Dates are written as" disabled={disabled} options={['YYYY-MM-DD', 'DD-MM-YYYY', 'DD/MM/YYYY', 'MM/DD/YYYY'].map((x) => ({ value: x, label: x }))} />
-        <TextField form={form} name="timeout_s" label="Give up after (seconds)" inputMode="numeric" disabled={disabled} />
-      </div>
-      <h3>Fields</h3>
-      <p className="muted small dialog-text">For each SARTHI field, the name this field has in the answer of the API, not a value: for IPP, id, name or course.code. Only the batch id is needed; what is left empty stays empty in the batches. {paths.length ? 'The paths found by the last test are offered as you type.' : 'Test the connection after saving to see the paths it offers.'}</p>
-      {Object.entries(form.errors).filter(([k, m]) => k.startsWith('field_mapping') && !(fields.data ?? []).some((f) => k === `field_mapping.${f}`) && m).map(([k, m]) => <Notice key={k} tone="error">{m}</Notice>)}
-      <datalist id="api-paths">
-        {paths.map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
-      <div className="form-grid three">
-        {(fields.data ?? []).map((k) => (
-          <Field
-            key={k}
-            label={mapLabel(k)}
-            required={k === 'external_id'}
-            error={form.errors[`field_mapping.${k}`]}
-            hint={k === 'external_id' ? 'The name of the field, for IPP: id. By it a batch is recognised at every synchronization, so it is updated and never added twice.' : undefined}
-          >
-            {(a) => (
-              <input
-                {...a}
-                className="inp"
-                list="api-paths"
-                disabled={disabled}
-                placeholder={IPP.field_mapping[k] ? `for IPP: ${IPP.field_mapping[k]}` : undefined}
-                value={v.field_mapping[k] ?? ''}
-                onChange={(e) => {
-                  form.patch({ field_mapping: { ...v.field_mapping, [k]: e.target.value } });
-                  form.setErrors({ ...form.errors, [`field_mapping.${k}`]: '' });
-                }}
-              />
-            )}
-          </Field>
-        ))}
-      </div>
       <h3>Schedule</h3>
       <div className="form-grid">
-        <CheckField form={form} name="is_enabled" label="Synchronization is on" hint="Needs the field Batch id in the API above." disabled={disabled} />
+        <CheckField form={form} name="is_enabled" label="Synchronization is on" disabled={disabled} />
         <TextField form={form} name="sync_frequency_minutes" label="Every (minutes)" inputMode="numeric" disabled={disabled} hint="At least 1. Empty: only by hand." />
         <CheckField form={form} name="auto_start" label="Started batches go on by themselves" disabled={disabled} hint="New programs and courses are added. A batch that has started there is approved here without a person as soon as its course has its Annexure and fee; until then it waits under Started Courses." />
       </div>
+      <details className="more" open={open || wrong} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>More settings</summary>
+        <p className="muted small dialog-text">Nothing has to be entered here. What the answer of the API contains is recognised by itself.</p>
+        <h3>Request</h3>
+        <div className="form-grid">
+          <SelectField form={form} name="http_method" label="Method" disabled={disabled} options={[{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }]} />
+          <TextField form={form} name="timeout_s" label="Give up after (seconds)" inputMode="numeric" disabled={disabled} />
+          <fieldset className="wide" disabled={disabled}>
+            <legend>Parameters sent with each call</legend>
+            {params.map((p, n) => (
+              <div key={n} className="filters" style={{ marginBottom: 8 }}>
+                <div className="filter">
+                  <input className="inp" aria-label={`Name of parameter ${n + 1}`} placeholder="Name" value={p.name} onChange={(e) => form.set('request_params', params.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))} />
+                </div>
+                <div className="filter search">
+                  <input className="inp" aria-label={`Value of parameter ${n + 1}`} placeholder="Value" value={p.value} onChange={(e) => form.set('request_params', params.map((x, i) => (i === n ? { ...x, value: e.target.value } : x)))} />
+                </div>
+                {disabled ? null : (
+                  <button type="button" className="btn ghost sm clear" onClick={() => form.set('request_params', params.filter((_x, i) => i !== n))}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+            {disabled ? (params.length ? null : <span className="muted small">None.</span>) : (
+              <button type="button" className="link-btn small" onClick={() => form.set('request_params', [...params, { name: '', value: '' }])}>
+                Add a parameter
+              </button>
+            )}
+            <p className="hint">For IPP: started_from with a day, for example 2027-01-01, takes over only the batches that start on that day or later. Without it every started batch comes.</p>
+          </fieldset>
+        </div>
+        <h3>Fields of the answer</h3>
+        <p className="muted small dialog-text">
+          {known ? (
+            <>
+              The name that each value has in the answer of the API, as it was recognised. Change it only where it is wrong.{' '}
+              {disabled ? null : (
+                <button type="button" className="link-btn" onClick={() => form.patch({ field_mapping: {}, records_path: '' })}>
+                  Recognise them again
+                </button>
+              )}
+            </>
+          ) : (
+            'They are filled in when the API has answered for the first time.'
+          )}
+        </p>
+        <datalist id="api-paths">
+          {paths.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
+        <div className="form-grid three">
+          <TextField form={form} name="records_path" label="Where the list of batches is" disabled={disabled} />
+          <SelectField form={form} name="date_format" label="Dates are written as" disabled={disabled} options={['YYYY-MM-DD', 'DD-MM-YYYY', 'DD/MM/YYYY', 'MM/DD/YYYY'].map((x) => ({ value: x, label: x }))} />
+          {(fields.data ?? []).map((k) => (
+            <Field key={k} label={mapLabel(k)} error={form.errors[`field_mapping.${k}`]} hint={k === 'external_id' ? 'A batch is recognised by it every time, so it is updated and never added twice.' : undefined}>
+              {(a) => (
+                <input
+                  {...a}
+                  className="inp"
+                  list="api-paths"
+                  disabled={disabled}
+                  value={v.field_mapping[k] ?? ''}
+                  onChange={(e) => {
+                    form.patch({ field_mapping: { ...v.field_mapping, [k]: e.target.value } });
+                    form.setErrors({ ...form.errors, [`field_mapping.${k}`]: '' });
+                  }}
+                />
+              )}
+            </Field>
+          ))}
+        </div>
+      </details>
     </>
   );
 }
@@ -281,9 +272,9 @@ export function ApiNew() {
       try {
         const r = await api.post<ApiConfig>('/api-configs', toBody(form.values));
         toast(r.message);
-        go(`/config/api/${r.data.id}`);
+        go(`/config/api/${r.data.id}`, { state: { saved: true } });
       } catch (e) {
-        form.setErrors((e as { fields?: () => Record<string, string> }).fields?.() ?? {});
+        form.setErrors(errorsOf(e));
         throw e;
       }
     });
@@ -306,21 +297,13 @@ export function ApiNew() {
             </>
           }
         >
-          <FillIpp onFill={() => form.patch(withIpp({ ...form.values, request_params: form.values.request_params.length ? form.values.request_params : [{ name: 'started_from', value: today() }] }))} />
+          <p className="muted dialog-text">Enter the address and the token. When you save, the API is called once and the fields of its answer are recognised.</p>
           <Fields form={form} stored={false} paths={[]} />
         </FormBox>
       </Card>
     </>
   );
 }
-const FillIpp = ({ onFill }: { onFill: () => void }) => (
-  <Notice tone="info">
-    For the started courses of IPP, every setting is known except the address and the token.{' '}
-    <button type="button" className="link-btn" onClick={onFill}>
-      Fill in the IPP settings
-    </button>
-  </Notice>
-);
 const shown = (errors: Record<string, string>) => [...Object.keys(EMPTY), 'credentials', ...Object.keys(errors).filter((k) => k.startsWith('field_mapping'))];
 
 /* ── One connection: its settings, a test, a synchronization, the log ──────────────────────────────────────────────── */
@@ -330,15 +313,16 @@ interface TestResult {
   records_found?: number;
   field_paths?: string[];
   mapped_preview?: Record<string, unknown> | null;
+  recognised?: boolean;
   error?: string;
 }
 export function ApiPage() {
   const { id } = useParams();
   const config = useLoad<ApiConfig>(`/api-configs/${id}`);
-  return <Ready of={config}>{(c) => <Connection key={c.id} c={c} put={config.put} reload={config.reload} />}</Ready>;
+  return <Ready of={config}>{(c) => <Connection key={c.id} c={c} put={config.put} />}</Ready>;
 }
 
-function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => void; reload: () => void }) {
+function Connection({ c, put }: { c: ApiConfig; put: (c: ApiConfig) => void }) {
   const can = useCan();
   const go = useNavigate();
   const toast = useToast();
@@ -351,6 +335,25 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
   const test = useAction();
   const sync = useAction();
   const [result, setResult] = useState<TestResult | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  /* What a call has recognised is on the connection now; the form shows it. */
+  const renew = async () => {
+    const now = (await api.get<ApiConfig>(`/api-configs/${c.id}`)).data;
+    put(now);
+    form.patch(recognised(now));
+    setSaved((old) => ({ ...old, ...recognised(now) }));
+  };
+  const tryOut = () =>
+    test.run(async () => {
+      setResult((await api.post<TestResult>(`/api-configs/${c.id}/test`)).data);
+      await renew();
+      top.current?.scrollIntoView?.({ block: 'nearest' });
+    });
+  const fresh = !!(useLocation().state as { saved?: boolean } | null)?.saved;
+  useEffect(() => {
+    if (fresh && may && !c.field_mapping.external_id) void tryOut();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [remove, setRemove] = useState(false);
   const [log, setLog] = useState<string | null>(null);
   const save = () =>
@@ -363,8 +366,9 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
         setSaved(clean);
         put(r.data);
         toast(r.message);
+        if (!r.data.field_mapping.external_id) await tryOut();
       } catch (e) {
-        form.setErrors((e as { fields?: () => Record<string, string> }).fields?.() ?? {});
+        form.setErrors(errorsOf(e));
         throw e;
       }
     });
@@ -372,7 +376,7 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
     <>
       <PageHead
         title={c.name}
-        sub={`${c.http_method} ${c.base_url}${c.endpoint}`}
+        sub={fullAddress(c)}
         back={{ to: '/config/api', label: 'Batch API' }}
         actions={
           <>
@@ -383,7 +387,7 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
               </button>
             ) : null}
             {may ? (
-              <button type="button" className="btn ghost" disabled={test.busy || dirty} title={dirty ? 'Save the changes first' : undefined} onClick={() => void test.run(async () => { setResult((await api.post<TestResult>(`/api-configs/${c.id}/test`)).data); reload(); })}>
+              <button type="button" className="btn ghost" disabled={test.busy || dirty} title={dirty ? 'Save the changes first' : undefined} onClick={() => void tryOut()}>
                 {test.busy ? 'Testing…' : 'Test connection'}
               </button>
             ) : null}
@@ -397,7 +401,7 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
                   void sync.run(async () => {
                     toast((await api.post(`/api-configs/${c.id}/sync`)).message);
                     logs.reload();
-                    reload();
+                    await renew();
                   })
                 }
               >
@@ -407,6 +411,7 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
           </>
         }
       />
+      <div ref={top} />
       {test.error ? <Notice tone="error">{test.error.message}</Notice> : null}
       {sync.error ? <Notice tone="error">{sync.error.message}</Notice> : null}
       {c.last_status === 'FAILED' && !result ? (
@@ -452,7 +457,14 @@ function Connection({ c, put, reload }: { c: ApiConfig; put: (c: ApiConfig) => v
             ) : null
           }
         >
-          {may && lacksIpp(form.values) ? <FillIpp onFill={() => form.patch(withIpp(form.values))} /> : null}
+          {may && !c.last_synced_at && !(form.values.is_enabled && form.values.auto_start) ? (
+            <Notice tone="info">
+              Started batches do not come in by themselves yet.{' '}
+              <button type="button" className="link-btn" onClick={() => form.patch({ is_enabled: true, auto_start: true, sync_frequency_minutes: form.values.sync_frequency_minutes || '1' })}>
+                Switch it on
+              </button>
+            </Notice>
+          ) : null}
           <Fields form={form} disabled={!may} stored={c.has_credentials && form.values.auth_type === c.auth_type} paths={result?.field_paths ?? []} />
         </FormBox>
       </Card>
@@ -484,11 +496,14 @@ function Tested({ r, mapping }: { r: TestResult; mapping: Record<string, string>
     );
   /* A record may leave a field out, so this is a hint and no error; without the batch id nothing can be taken over. */
   const missing = r.field_paths?.length ? Object.entries(mapping).filter(([, p]) => !r.field_paths!.includes(p)) : [];
+  /* Without these a batch waits for a person. */
+  const needed = [['name'], ['course_name', 'course_code', 'course_external_id'], ['approved_quantity', 'batch_quantity'], ['start_date'], ['end_date']];
+  const unknown = mapping.external_id ? needed.filter((any) => !any.some((k) => mapping[k])).map(([k]) => k!) : [];
   return (
-    <Card title={`The API answered with ${count(r.records_found)} ${r.records_found === 1 ? 'record' : 'records'}`} sub="Nothing was saved. This is how the first record is read with the mapping below.">
-      {r.mapped_preview && Object.keys(r.mapped_preview).length ? <Details items={Object.entries(r.mapped_preview).map(([k, v]) => [mapLabel(k), valueText(v)])} /> : <p className="muted">No field is mapped yet.</p>}
-      {!mapping.external_id ? <Notice tone="warn">Enter the batch id under Fields below; without it no batch can be taken over.</Notice> : null}
-      {missing.length ? <Notice tone="warn">Not found in the first record: {missing.map(([k, p]) => `${mapLabel(k)} (${p})`).join(', ')}. Enter the name of a field, not a value.</Notice> : null}
+    <Card title={`The API answered with ${count(r.records_found)} ${r.records_found === 1 ? 'batch' : 'batches'}`} sub={`${r.recognised ? 'Its fields were recognised and saved.' : 'Nothing was saved.'} This is how one batch is read:`}>
+      {r.mapped_preview && Object.keys(r.mapped_preview).length ? <Details items={Object.entries(r.mapped_preview).map(([k, v]) => [mapLabel(k), valueText(v)])} /> : <p className="muted">There is no batch in the answer yet. Its fields are recognised as soon as there is one.</p>}
+      {unknown.length ? <Notice tone="warn">Not recognised: {unknown.map(mapLabel).join(', ')}. If the answer has it, enter its name under More settings.</Notice> : null}
+      {missing.length ? <Notice tone="warn">Not found in this batch: {missing.map(([k, p]) => `${mapLabel(k)} (${p})`).join(', ')}. Under More settings, enter the name of a field, not a value.</Notice> : null}
       {r.field_paths?.length ? (
         <p className="small" style={{ marginTop: 14 }}>
           Fields in the record: <span className="muted">{r.field_paths.join(', ')}</span>
