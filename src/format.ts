@@ -31,6 +31,9 @@ export function inrShort(v: number | string): string {
   return `${sign}₹${cut(a)}`;
 }
 
+/* What is known of these, as one line: "Web Development, Pune East". */
+export const listed = (...parts: (string | null | undefined | false)[]): string => parts.filter(Boolean).join(', ');
+
 export const count = (n: number | null | undefined): string => (n === null || n === undefined ? '–' : group(String(Math.trunc(n))));
 
 /* "50.00" → "50%", "12.50" → "12.5%", "33.33" → "33.33%". */

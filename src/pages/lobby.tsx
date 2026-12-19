@@ -4,7 +4,7 @@ import { api } from '../api';
 import { CheckField, FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
 import { Table } from '../components/table';
 import { Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, pct } from '../format';
+import { count, date, dateTime, listed, pct } from '../format';
 import { countsChanged, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { AnnexureType, Course, FinancialConfig, LobbyBatch, MilestoneConfig } from '../types';
@@ -36,9 +36,9 @@ export function LobbyPage() {
               rowKey={(b) => b.id}
               empty="Nothing waits. A course that starts in the other system appears here by itself, or goes straight to invoicing when it is already configured."
               columns={[
-                { key: 'name', label: 'Batch', cell: (b) => (<><Link to={`/batches/${b.id}`}>{b.name ?? 'Batch without a name'}</Link><small>{[b.external_code, b.centre_name].filter(Boolean).join(', ')}</small></>) },
+                { key: 'name', label: 'Batch', cell: (b) => (<><Link to={`/batches/${b.id}`}>{b.name ?? 'Batch without a name'}</Link><small>{listed(b.external_code, b.centre_name)}</small></>) },
                 { key: 'course', label: 'Course', cell: (b) => (<>{b.course_name ?? b.external_course?.name ?? '–'}<small>{b.program_name}</small></>) },
-                { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{date(b.end_date)}</small></>) },
+                { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{listed(date(b.end_date), b.external_ended_at && 'ended')}</small></>) },
                 { key: 'students', label: 'Students', num: true, cell: (b) => (<>{count(b.approved_quantity ?? b.batch_quantity)}{b.approved_quantity !== null && b.batch_quantity !== null ? <small>of {count(b.batch_quantity)}</small> : null}</>) },
                 { key: 'started', label: 'Started there', nowrap: true, cell: (b) => (b.external_started_at ? dateTime(b.external_started_at) : '–') },
                 {

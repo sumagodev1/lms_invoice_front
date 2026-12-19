@@ -90,6 +90,16 @@ export interface Course {
   /* Those its active fees are for. */
   annexures: { id: string; name: string }[];
 }
+/* Where a batch is held. One from the API follows the other system: only switched on and off here. */
+export interface Centre {
+  id: string;
+  name: string;
+  code: string | null;
+  district_name: string | null;
+  source: 'API' | 'MANUAL';
+  is_active: boolean;
+  batches: number;
+}
 /* The milestone types an Annexure uses, each with the verifications it always needs, and the rules on their order. */
 export interface AnnexureRules {
   milestone_types: Partial<Record<string, string[]>>;
@@ -275,10 +285,15 @@ interface BatchBase {
   snapshot_revision: number | null;
   /* As the other system has them. */
   external_code: string | null;
-  centre_name: string | null;
-  district_name: string | null;
   external_started_at: string | null;
   external_ended_at: string | null;
+  centre_id: string | null;
+  centre_code: string | null;
+  centre_name: string | null;
+  district_name: string | null;
+  /* The system that keeps the centre, and the one that says when the batch has ended; null = kept here. */
+  centre_from: string | null;
+  end_from: string | null;
 }
 export interface BatchListRow extends BatchBase {
   milestones: { code: string; name: string; percentage: string; status: MilestoneStatus; can_generate: boolean }[];
@@ -385,6 +400,9 @@ export interface GridBatch {
   start_date: string;
   end_date: string;
   centre_name: string | null;
+  /* The system that says when it has ended, and when it did; null = by its end date. */
+  end_from: string | null;
+  external_ended_at: string | null;
   milestones: GridMilestone[];
 }
 export interface GridTotals {
@@ -423,6 +441,7 @@ export interface Invoice {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   milestone_id: string;
   milestone_code: string;
@@ -498,6 +517,7 @@ export interface Payment {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   milestone_code: string;
   milestone_name: string;
@@ -571,6 +591,7 @@ export interface PurchaseOrder {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   quantity: number;
   taxable_amount: string;
@@ -752,6 +773,7 @@ export interface DashBatch extends Sums {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   student_quantity: number;
   approved_quantity: number | null;
@@ -771,11 +793,22 @@ export interface DashCourse extends Sums {
   total_batches: number;
   total_student_quantity: number;
 }
+export interface DashCentre extends Sums {
+  /* null: the batches whose centre is not known. */
+  centre_id: string | null;
+  centre_name: string | null;
+  district_name: string | null;
+  total_courses: number;
+  total_batches: number;
+  total_student_quantity: number;
+  upcoming_receivables: string;
+}
 export interface DashQuantity {
   batch_id: string;
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   original_quantity: number;
   approved_quantity: number | null;
   milestones: { sequence: number; code: string; quantity: number; invoiced: boolean }[];
@@ -786,6 +819,7 @@ export interface DashMilestone {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   sequence: number;
   milestone_code: string;
@@ -810,6 +844,7 @@ export interface Receivable {
   batch_name: string;
   program_name: string;
   course_name: string;
+  centre_name: string | null;
   annexure_name: string;
   milestone_code: string;
   milestone_name: string;
@@ -840,6 +875,7 @@ export interface Section {
 export interface Charts {
   program_wise: ({ program_id: string; program_name: string } & Sums)[];
   course_outstanding: { course_id: string; course_name: string; program_name: string; outstanding: string }[];
+  centre_wise: ({ centre_id: string | null; centre_name: string | null; district_name: string | null } & Sums)[];
   annexure_wise: ({ annexure_code: string; annexure_name: string } & Sums)[];
   milestone_collection: ({ annexure_code: string; milestone_code: string; milestone_name: string } & Sums)[];
   monthly_invoices: { month: string; count: number; amount: string }[];
@@ -848,7 +884,7 @@ export interface Charts {
   overdue_summary: { age: string; count: number; amount: string }[];
 }
 export interface DashBatchDetail {
-  batch: { id: string; name: string; status: string; program_name: string; course_name: string; annexure_name: string; start_date: string; end_date: string; original_quantity: number; approved_quantity: number | null };
+  batch: { id: string; name: string; status: string; program_name: string; course_name: string; centre_name: string | null; district_name: string | null; annexure_name: string; start_date: string; end_date: string; original_quantity: number; approved_quantity: number | null };
   milestones: DashMilestone[];
   totals: Sums;
   payments?: Payment[] | null;

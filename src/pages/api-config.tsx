@@ -89,15 +89,15 @@ const toForm = (c: ApiConfig): Values => ({
   field_mapping: { ...c.field_mapping },
 });
 const MAP: Record<string, string> = {
-  external_id: 'Batch id in the API', batch_code: 'Batch code in the API', name: 'Batch name', program_external_id: 'Program id in the API', course_external_id: 'Course id in the API',
+  external_id: 'Batch id in the API', batch_code: 'Batch code in the API', name: 'Batch name', program_external_id: 'Program id in the API', course_external_id: 'Course id in the API', centre_external_id: 'Centre id in the API',
   approved_quantity: 'Approved candidates', started_at: 'Started at (date and time)', ended_at: 'Ended at (date and time)',
 };
 /* What docs/IPP_REQUIREMENT_STARTED_BATCHES.md agrees on: everything but the address and the key. */
 const IPP: Partial<Values> = {
-  name: 'IPP started batches', endpoint: '/ipp/integrations/invoicing/batches', http_method: 'GET', auth_type: 'BEARER', records_path: 'data', date_format: 'YYYY-MM-DD', sync_frequency_minutes: '1', auto_start: true, is_enabled: true,
+  name: 'IPP', endpoint: '/ipp/integrations/invoicing/batches', http_method: 'GET', auth_type: 'BEARER', records_path: 'data', date_format: 'YYYY-MM-DD', sync_frequency_minutes: '1', auto_start: true, is_enabled: true,
   field_mapping: {
     external_id: 'id', batch_code: 'code', name: 'name', program_code: 'program.code', program_name: 'program.name', course_external_id: 'course.id', course_code: 'course.code', course_name: 'course.name',
-    centre_code: 'centre.code', centre_name: 'centre.name', district_name: 'district.name', batch_quantity: 'size', approved_quantity: 'students', start_date: 'start_date', end_date: 'end_date', started_at: 'started_at', ended_at: 'ended_at',
+    centre_external_id: 'centre.id', centre_code: 'centre.code', centre_name: 'centre.name', district_name: 'district.name', batch_quantity: 'size', approved_quantity: 'students', start_date: 'start_date', end_date: 'end_date', started_at: 'started_at', ended_at: 'ended_at',
   },
 };
 const mapLabel = (k: string) => MAP[k] ?? fieldLabel(k);

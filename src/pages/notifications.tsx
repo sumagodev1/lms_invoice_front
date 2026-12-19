@@ -11,6 +11,7 @@ import type { Notification } from '../types';
 const KINDS: Record<string, [label: string, status: string]> = {
   BATCH_WAITING: ['To configure', 'DUE'],
   BATCH_STARTED: ['Course started', 'ACTIVE'],
+  BATCH_ENDED: ['Course ended', 'ACTIVE'],
   BATCH_CHANGED: ['To review', 'DUE'],
   STUDENTS_CHANGED: ['Students changed', 'UPCOMING'],
   INVOICE_ISSUED: ['Invoice issued', 'GENERATED'],
@@ -47,7 +48,7 @@ export function NotificationsPage() {
     <>
       <PageHead
         title="Notifications"
-        sub="Courses that started, invoices issued by the system, and reminders. A reminder disappears once it is dealt with."
+        sub="Courses that started or ended, invoices issued by the system, and reminders. A reminder disappears once it is dealt with."
         actions={
           <>
             <button type="button" className="btn ghost" aria-pressed={filters.values.unread === 'true'} onClick={() => filters.set({ unread: filters.values.unread === 'true' ? '' : 'true' })}>

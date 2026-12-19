@@ -1,0 +1,90 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { BatchEdit, BatchList } from '../src/pages/batches';
+import { ManagementDashboard } from '../src/pages/dashboard';
+import { CentresPage } from '../src/pages/masters';
+import { person, sent, serve, show } from './server';
+
+const there = { id: 'n1', name: 'Pune East', code: 'PE', district_name: 'Pune', source: 'API', is_active: true, batches: 3 };
+const here = { id: 'n2', name: 'Nagpur', code: null, district_name: null, source: 'MANUAL', is_active: true, batches: 0 };
+const keeper = person('Asha', 'masters.view', 'masters.create', 'masters.edit', 'masters.delete', 'batches.view', 'batches.edit');
+
+describe('the centres', () => {
+  it('of the other system are only switched on and off here; others are added and changed', async () => {
+    const calls = serve({ 'GET /auth/me': { data: keeper }, 'GET /centres': { data: [there, here] }, 'PATCH /centres/n1': { message: 'Centre updated' }, 'POST /centres': { status: 201, message: 'Centre added' } });
+    show(<CentresPage />);
+    const row = within((await screen.findByText('Pune East')).closest('tr')!);
+    expect(row.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    await userEvent.click(row.getByRole('button', { name: 'Edit' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText(/^Centre name/)).toBeDisabled();
+    expect(dialog.getByText(/comes from the other system/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('checkbox', { name: /Active/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(calls, 'PATCH')[0]?.body).toEqual({ is_active: false }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add centre' }));
+    await userEvent.type(screen.getByLabelText(/^Centre name/), 'Satara');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(calls, 'POST')[0]?.body).toEqual({ name: 'Satara', code: null, district_name: null, is_active: true }));
+  });
+
+  it('is not offered as a filter while there is none', async () => {
+    serve({ 'GET /auth/me': { data: keeper } });
+    show(<BatchList />);
+    expect(await screen.findByLabelText('Program')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Centre')).not.toBeInTheDocument();
+  });
+});
+
+describe('the centre and the end of a batch', () => {
+  const batch = (over: object) => ({
+    id: 'b1', status: 'DRAFT', name: 'Batch 1', program_id: 'p1', program_name: 'Program', course_id: 'c1', course_name: 'Course', annexure_type_id: 'a1', batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01',
+    end_date: '2027-03-31', centre_id: 'n1', centre_name: 'Pune East', source: 'API', field_sources: {}, milestones: [], ...over,
+  });
+  const edit = (b: object, routes = {}) => {
+    const calls = serve({ 'GET /auth/me': { data: keeper }, 'GET /centres': { data: [there, here] }, 'GET /batches/b1': { data: b }, ...routes });
+    show(<Routes><Route path="/batches/:id/edit" element={<BatchEdit />} /><Route path="*" element={<p>Saved</p>} /></Routes>, '/batches/b1/edit');
+    return calls;
+  };
+  it('are kept in the other system when it gives them', async () => {
+    edit(batch({ centre_from: 'IPP', end_from: 'IPP', external_ended_at: null }));
+    const field = await screen.findByLabelText(/^Centre/);
+    expect(field).toBeDisabled();
+    await waitFor(() => expect(field).toHaveDisplayValue('Pune East, Pune'));
+    expect(screen.getByText(/^The planned day\. When the batch ends in IPP, the real one comes here/)).toBeInTheDocument();
+  });
+
+  it('the centre is chosen here otherwise', async () => {
+    const calls = edit(batch({ centre_from: null, end_from: null, centre_id: null, centre_name: null }), { 'PATCH /batches/b1': { message: 'Saved', data: { id: 'b1' } } });
+    const field = await screen.findByLabelText(/^Centre/);
+    await waitFor(() => expect(within(field).getByRole('option', { name: 'Nagpur' })).toBeInTheDocument());
+    await userEvent.selectOptions(field, 'Nagpur');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved', { selector: 'p' })).toBeInTheDocument();
+    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ centre_id: 'n2' });
+  });
+});
+
+describe('the management dashboard', () => {
+  const sums = { invoices: 1, invoice_amount: '177000.00', received: '7000.00', outstanding: '170000.00', total_courses: 1, total_batches: 1, total_student_quantity: 30, upcoming_receivables: '0.00' };
+  const who = person('Head', 'management_dashboard.view', 'management_dashboard.view_programs');
+  const centres = (known: boolean) => [...(known ? [{ centre_id: 'n1', centre_name: 'Pune East', district_name: 'Pune', ...sums }] : []), { centre_id: null, centre_name: null, district_name: null, ...sums }];
+  it('has the totals by centre, with what has none in its own row', async () => {
+    const calls = serve({ 'GET /auth/me': { data: who }, 'GET /centres': { data: [there] }, 'GET /dashboard/centres': { data: centres(true) } });
+    show(<ManagementDashboard />);
+    const table = within(await screen.findByRole('table', { name: 'Centre-wise overview' }));
+    expect(table.getByText('Pune East')).toBeInTheDocument();
+    expect(table.getByText('Centre not known')).toBeInTheDocument();
+    await userEvent.selectOptions(await screen.findByLabelText('Centre'), 'Pune East');
+    await waitFor(() => expect(sent(calls, 'GET', '/dashboard/programs').at(-1)!.query).toMatchObject({ centre_id: 'n1' }));
+  });
+  it('has none of it while no batch has a centre', async () => {
+    const calls = serve({ 'GET /auth/me': { data: who }, 'GET /dashboard/centres': { data: centres(false) } });
+    show(<ManagementDashboard />);
+    await waitFor(() => expect(sent(calls, 'GET', '/dashboard/centres')).not.toHaveLength(0));
+    expect(await screen.findByRole('heading', { name: 'Courses' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Centres' })).not.toBeInTheDocument();
+  });
+});

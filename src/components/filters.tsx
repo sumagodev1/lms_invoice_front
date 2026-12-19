@@ -1,15 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { listed } from '../format';
 import { useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureType, BatchListRow, Course, MilestoneConfig, Program } from '../types';
+import type { AnnexureType, BatchListRow, Centre, Course, MilestoneConfig, Program } from '../types';
 import type { Option } from './form';
 import type { Filters } from './table';
 
-export type FilterKey = 'search' | 'from' | 'to' | 'program_id' | 'course_id' | 'batch_id' | 'annexure_type_id' | 'milestone_code';
+export type FilterKey = 'search' | 'from' | 'to' | 'program_id' | 'course_id' | 'centre_id' | 'batch_id' | 'annexure_type_id' | 'milestone_code';
+
+/* Two centres of one name are told apart by their district. */
+const centreLabel = (c: Centre, all: Centre[]) => (all.some((x) => x !== c && x.name === c.name) ? listed(c.name, c.district_name ?? c.code) : c.name);
 
 /*
  * One row of filters above a list or a dashboard: the ones it is given, in this order. Course follows the program, batch the
- * course. Extra choices (a status) come after them.
+ * course and the centre. Extra choices (a status) come after them.
  */
 export function FilterBar<K extends string>({ filters, show, extra = [], searchLabel = 'Search', dateLabel }: {
   filters: Filters<K>;
@@ -25,8 +29,9 @@ export function FilterBar<K extends string>({ filters, show, extra = [], searchL
   const masters = can('masters.view', 'batches.view', 'financial_config.view');
   const programs = useLoad<Program[]>(has('program_id') && masters ? '/programs' : null);
   const courses = useLoad<Course[]>(has('course_id') && masters ? '/courses' : null, { program_id: v.program_id });
+  const centres = useLoad<Centre[]>(has('centre_id') && can('masters.view', 'batches.view', 'financial_config.view', 'invoices.view', 'payments.view', 'reports.view', 'management_dashboard.view') ? '/centres' : null);
   const annexures = useLoad<AnnexureType[]>(has('annexure_type_id') && can('annexure_config.view', 'batches.view', 'financial_config.view', 'milestone_config.view') ? '/annexure-types' : null);
-  const batches = useLoad<BatchListRow[]>(has('batch_id') && can('batches.view') ? '/batches' : null, { program_id: v.program_id, course_id: v.course_id, annexure_type_id: v.annexure_type_id, limit: 200 });
+  const batches = useLoad<BatchListRow[]>(has('batch_id') && can('batches.view') ? '/batches' : null, { program_id: v.program_id, course_id: v.course_id, centre_id: v.centre_id, annexure_type_id: v.annexure_type_id, limit: 200 });
   const sets = useLoad<MilestoneConfig[]>(has('milestone_code') && can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null);
   const codes = [...new Set((sets.data ?? []).flatMap((s) => s.items.map((i) => i.code)))].sort();
   return (
@@ -43,6 +48,9 @@ export function FilterBar<K extends string>({ filters, show, extra = [], searchL
       ) : null}
       {has('course_id') && masters ? (
         <Pick label="Course" all="All courses" value={v.course_id ?? ''} onChange={(x) => set({ course_id: x, ...(has('batch_id') ? { batch_id: '' } : {}) })} options={(courses.data ?? []).map((c) => ({ value: c.id, label: c.name }))} />
+      ) : null}
+      {centres.data?.length ? (
+        <Pick label="Centre" all="All centres" value={v.centre_id ?? ''} onChange={(x) => set({ centre_id: x, ...(has('batch_id') ? { batch_id: '' } : {}) })} options={centres.data.map((c) => ({ value: c.id, label: centreLabel(c, centres.data!) }))} />
       ) : null}
       {has('batch_id') && can('batches.view') ? (
         <Pick label="Batch" all="All batches" value={v.batch_id ?? ''} onChange={(x) => set({ batch_id: x })} options={(batches.data ?? []).map((b) => ({ value: b.id, label: b.name }))} />

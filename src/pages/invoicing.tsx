@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { ConfirmDialog, FormDialog, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, pct } from '../format';
+import { count, date, dateTime, inr, label, listed, pct } from '../format';
 import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
 import type { GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
@@ -24,10 +24,12 @@ const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', '
  */
 type GridMeta = { page: number; limit: number; total: number; totalPages: number; max_milestones: number; totals: GridTotals };
 type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf'; b: GridBatch; m: GridMilestone; /* Opened from the generate dialog: go back to it. */ back?: boolean };
+/* Whether the other system has ended it: only then its completion can be invoiced. */
+const ended = (b: GridBatch) => (b.external_ended_at ? 'ended' : b.end_from ? 'not ended yet' : null);
 export function InvoicingGrid() {
   const can = useCan();
   const toast = useToast();
-  const filters = useFilters(['search', 'program_id', 'course_id', 'annexure_type_id', 'milestone_status']);
+  const filters = useFilters(['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'milestone_status']);
   const list = useLoad<GridBatch[], GridMeta>('/invoicing/batches', { ...filters.values, page: filters.page });
   const [dialog, setDialog] = useState<GridDialog | null>(null);
   const [pdf, setPdf] = useState<{ id: string; invoice_number: string } | null>(null);
@@ -44,7 +46,7 @@ export function InvoicingGrid() {
       <PageHead title="Course Invoicing" sub="Each course with its milestones. Generate invoice is on as soon as a milestone is reached; its amount follows the student count." />
       <FilterBar
         filters={filters}
-        show={['search', 'program_id', 'course_id', 'annexure_type_id']}
+        show={['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id']}
         searchLabel="Search course, batch or centre"
         extra={[{ key: 'milestone_status', label: 'Milestone status', all: 'Any status', options: STATUSES.map((value) => ({ value, label: label(value) })) }]}
       />
@@ -58,16 +60,16 @@ export function InvoicingGrid() {
                 <>
                   {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.course_name}</Link> : <b>{b.course_name}</b>}
                   <small>{b.name}</small>
-                  <small>{[b.centre_name, b.annexure_name].filter(Boolean).join(', ')}</small>
+                  <small>{listed(b.centre_name, b.annexure_name)}</small>
                   {b.status === 'CANCELLED' ? <Badge status="CANCELLED" /> : null}
                   <small className="on-phone">
-                    {date(b.start_date)} to {date(b.end_date)}
+                    {listed(`${date(b.start_date)} to ${date(b.end_date)}`, ended(b))}
                   </small>
                 </>
               ),
             },
             { key: 'start', label: 'Start date', nowrap: true, wide: true, cell: (b) => date(b.start_date) },
-            { key: 'end', label: 'End date', nowrap: true, wide: true, cell: (b) => date(b.end_date) },
+            { key: 'end', label: 'End date', nowrap: true, wide: true, cell: (b) => (<>{date(b.end_date)}{ended(b) ? <small>{ended(b)}</small> : null}</>) },
             ...Array.from({ length: meta?.max_milestones ?? 0 }, (_, i): Column<GridBatch> => ({
               key: `m${i}`,
               label: `Milestone ${i + 1}`,

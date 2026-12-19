@@ -5,17 +5,17 @@ import { Bars, ChartCard, Columns, SERIES, Stacks, type Group } from '../compone
 import { FilterBar } from '../components/filters';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, Tabs } from '../components/ui';
-import { count, date, inr, label, month, pct } from '../format';
+import { count, date, inr, label, listed, month, pct } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type {
-  Charts, DashBatch, DashBatchDetail, DashCourse, DashMilestone, DashProgram, DashQuantity, InvoicingDashboard, MilestoneStatus, Permission, Receivable, ReceivableTotals, Section, Summary,
+  Charts, DashBatch, DashBatchDetail, DashCentre, DashCourse, DashMilestone, DashProgram, DashQuantity, InvoicingDashboard, MilestoneStatus, Permission, Receivable, ReceivableTotals, Section, Summary,
 } from '../types';
 import { QuantityHistory } from './invoicing';
 import { PaymentTable } from './payments';
 
 const PAYMENT = ['PAYMENT_PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'].map((value) => ({ value, label: label(value) }));
-const FILTERS = ['from', 'to', 'program_id', 'course_id', 'batch_id', 'annexure_type_id', 'milestone_code', 'invoice_status', 'payment_status'] as const;
+const FILTERS = ['from', 'to', 'program_id', 'course_id', 'centre_id', 'batch_id', 'annexure_type_id', 'milestone_code', 'invoice_status', 'payment_status'] as const;
 
 interface TileProps {
   name: string;
@@ -46,7 +46,7 @@ const Tile = ({ name, value, note, to, bad }: TileProps) => {
 const TABS: { key: string; label: string; needs: Permission }[] = [
   { key: 'overview', label: 'Overview', needs: 'management_dashboard.view_summary' },
   { key: 'batches', label: 'Batches', needs: 'management_dashboard.view_batches' },
-  { key: 'programs', label: 'Programs and courses', needs: 'management_dashboard.view_programs' },
+  { key: 'programs', label: 'Programs, courses, centres', needs: 'management_dashboard.view_programs' },
   { key: 'quantities', label: 'Student quantities', needs: 'management_dashboard.view_quantities' },
   { key: 'milestones', label: 'Milestones', needs: 'management_dashboard.view_payments' },
   { key: 'receivables', label: 'Upcoming receivables', needs: 'management_dashboard.view_receivables' },
@@ -68,7 +68,7 @@ export function ManagementDashboard() {
         <>
           <FilterBar
             filters={bar}
-            show={['from', 'to', 'program_id', 'course_id', 'batch_id', 'annexure_type_id', 'milestone_code']}
+            show={['from', 'to', 'program_id', 'course_id', 'centre_id', 'batch_id', 'annexure_type_id', 'milestone_code']}
             extra={[
               { key: 'invoice_status', label: 'Invoice', all: 'All', options: [{ value: 'GENERATED', label: 'Generated' }, { value: 'NOT_GENERATED', label: 'Not generated' }] },
               { key: 'payment_status', label: 'Payment', all: 'All', options: PAYMENT },
@@ -162,6 +162,7 @@ function ChartGrid({ c }: { c: Charts }) {
   const programs: Group[] = c.program_wise.map((p) => ({ key: p.program_id, label: p.program_name, values: money(p) }));
   const courses: Group[] = c.course_outstanding.map((x) => ({ key: x.course_id, label: x.course_name, sub: x.program_name, values: { outstanding: x.outstanding } }));
   const annexures: Group[] = c.annexure_wise.map((a) => ({ key: a.annexure_code, label: a.annexure_name, values: money(a) }));
+  const centres: Group[] = c.centre_wise.map((x) => ({ key: x.centre_id ?? '-', label: x.centre_name ?? NO_CENTRE, sub: x.district_name ?? undefined, values: money(x) }));
   const several = new Set(c.milestone_collection.map((m) => m.annexure_code)).size > 1;
   const milestones: Group[] = c.milestone_collection.map((m) => ({
     key: `${m.annexure_code} ${m.milestone_code}`,
@@ -200,6 +201,11 @@ function ChartGrid({ c }: { c: Charts }) {
         <ChartCard title="Outstanding by course" first="Course" series={[serie('outstanding')]} groups={courses} empty="Nothing is outstanding.">
           <Bars groups={courses} series={[serie('outstanding')]} max={8} />
         </ChartCard>
+        {c.centre_wise.some((x) => x.centre_id) ? (
+          <ChartCard title="By centre" first="Centre" series={MONEY} groups={centres} empty="Nothing has been invoiced.">
+            <Bars groups={centres} series={MONEY} max={6} />
+          </ChartCard>
+        ) : null}
         <ChartCard title="Collection by milestone" first="Milestone" series={MONEY} groups={milestones} empty="Nothing has been invoiced.">
           <Bars groups={milestones} series={MONEY} max={7} />
         </ChartCard>
@@ -214,6 +220,7 @@ interface Paged {
   onPage: (n: number) => void;
 }
 const NOTHING = 'Nothing matches these filters.';
+const NO_CENTRE = 'Centre not known';
 const sumOf = (t: { invoice_amount: string; received: string; outstanding: string } | undefined) => (t ? { invoiced: inr(t.invoice_amount), received: inr(t.received), outstanding: inr(t.outstanding) } : {});
 const moneyColumns = <T extends { invoices: number; invoice_amount: string; received: string; outstanding: string }>(): Column<T>[] => [
   { key: 'invoices', label: 'Invoices', num: true, cell: (r) => count(r.invoices) },
@@ -236,7 +243,7 @@ function Batches({ query, page, onPage }: Paged) {
             empty={NOTHING}
             total={{ batch: 'Total', ...sumOf(meta?.totals) }}
             columns={[
-              { key: 'batch', label: 'Batch', cell: (b) => (<><Link to={`/dashboard/batches/${b.batch_id}`}>{b.batch_name}</Link><small>{b.course_name}</small></>) },
+              { key: 'batch', label: 'Batch', cell: (b) => (<><Link to={`/dashboard/batches/${b.batch_id}`}>{b.batch_name}</Link><small>{listed(b.course_name, b.centre_name)}</small></>) },
               { key: 'program', label: 'Program', cell: (b) => (<>{b.program_name}<small>{b.annexure_name}</small></>) },
               { key: 'students', label: 'Students', num: true, cell: (b) => (<>{count(b.student_quantity)}{b.approved_quantity !== null ? <small>{count(b.approved_quantity)} approved</small> : null}</>) },
               ...moneyColumns<DashBatch>(),
@@ -252,6 +259,7 @@ function Batches({ query, page, onPage }: Paged) {
 function Programs({ query }: { query: Query }) {
   const programs = useLoad<DashProgram[]>('/dashboard/programs', query);
   const courses = useLoad<DashCourse[]>('/dashboard/courses', query);
+  const centres = useLoad<DashCentre[]>('/dashboard/centres', query);
   return (
     <>
       <Card title="Programs" flush>
@@ -294,6 +302,25 @@ function Programs({ query }: { query: Query }) {
           )}
         </Ready>
       </Card>
+      {centres.data?.some((c) => c.centre_id) ? (
+        <Card title="Centres" flush>
+          <Table
+            caption="Centre-wise overview"
+            pin
+            rows={centres.data}
+            rowKey={(c) => c.centre_id ?? '-'}
+            empty={NOTHING}
+            columns={[
+              { key: 'centre', label: 'Centre', cell: (c) => (<><b>{c.centre_name ?? NO_CENTRE}</b><small>{c.district_name}</small></>) },
+              { key: 'courses', label: 'Courses', num: true, cell: (c) => count(c.total_courses) },
+              { key: 'batches', label: 'Batches', num: true, cell: (c) => count(c.total_batches) },
+              { key: 'students', label: 'Students', num: true, cell: (c) => count(c.total_student_quantity) },
+              ...moneyColumns<DashCentre>(),
+              { key: 'upcoming', label: 'Upcoming', num: true, cell: (c) => inr(c.upcoming_receivables) },
+            ]}
+          />
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -311,7 +338,7 @@ function Quantities({ query, page, onPage }: Paged) {
             rowKey={(b) => b.batch_id}
             empty={NOTHING}
             columns={[
-              { key: 'batch', label: 'Batch', cell: (b) => (<><b>{b.batch_name}</b><small>{b.course_name}</small></>) },
+              { key: 'batch', label: 'Batch', cell: (b) => (<><b>{b.batch_name}</b><small>{listed(b.course_name, b.centre_name)}</small></>) },
               { key: 'program', label: 'Program', cell: (b) => b.program_name },
               { key: 'original', label: 'Original quantity', num: true, cell: (b) => count(b.original_quantity) },
               { key: 'approved', label: 'Approved', num: true, cell: (b) => count(b.approved_quantity) },
@@ -361,7 +388,7 @@ const MilestoneTable = ({ rows, caption, empty, inBatch }: { rows: DashMilestone
                 cell: (m: DashMilestone) => (
                   <>
                     {can('management_dashboard.view_batches') && can('management_dashboard.view') ? <Link to={`/dashboard/batches/${m.batch_id}`}>{m.batch_name}</Link> : <b>{m.batch_name}</b>}
-                    <small>{m.course_name}</small>
+                    <small>{listed(m.course_name, m.centre_name)}</small>
                   </>
                 ),
               },
@@ -531,6 +558,7 @@ export function DashboardBatch() {
             <Details
               items={[
                 ['Annexure', d.batch.annexure_name],
+                d.batch.centre_name ? ['Centre', listed(d.batch.centre_name, d.batch.district_name)] : null,
                 ['Start date', date(d.batch.start_date)],
                 ['End date', date(d.batch.end_date)],
                 ['Original quantity', count(d.batch.original_quantity)],
@@ -560,13 +588,13 @@ export function DashboardBatch() {
 /* ── Invoicing dashboard (PRD §8.1): the working view ──────────────────────────────────────────────────────────────── */
 export function InvoicingDashboardPage() {
   const can = useCan();
-  const filters = useFilters(['program_id', 'course_id', 'annexure_type_id']);
+  const filters = useFilters(['program_id', 'course_id', 'centre_id', 'annexure_type_id']);
   const board = useLoad<InvoicingDashboard>('/invoicing/dashboard', filters.values);
   const grid = (status: MilestoneStatus) => (can('invoices.view') ? `/invoicing/batches?milestone_status=${status}` : undefined);
   return (
     <>
       <PageHead title="Invoicing Dashboard" sub="What to invoice now, what is open and what is coming up." />
-      <FilterBar filters={filters} show={['program_id', 'course_id', 'annexure_type_id']} />
+      <FilterBar filters={filters} show={['program_id', 'course_id', 'centre_id', 'annexure_type_id']} />
       <Ready of={board}>
         {(b) => (
           <>

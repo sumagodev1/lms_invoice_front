@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { ReasonDialog } from '../components/form';
 import { Pager, Table } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label } from '../format';
+import { count, date, dateTime, inr, label, listed } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { PurchaseOrder } from '../types';
@@ -14,7 +14,7 @@ import type { PurchaseOrder } from '../types';
 /* ── PO history (PRD §11.5, §16) ───────────────────────────────────────────────────────────────────────────────────── */
 export function PurchaseOrderList() {
   const can = useCan();
-  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'annexure_type_id', 'status']);
+  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'status']);
   const list = useLoad<PurchaseOrder[]>('/purchase-orders', { ...filters.values, page: filters.page });
   const [pdf, setPdf] = useState<PurchaseOrder | null>(null);
   return (
@@ -32,7 +32,7 @@ export function PurchaseOrderList() {
       />
       <FilterBar
         filters={filters}
-        show={['search', 'from', 'to', 'program_id', 'course_id', 'annexure_type_id']}
+        show={['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'annexure_type_id']}
         searchLabel="Search PO or batch"
         dateLabel="PO date"
         extra={[{ key: 'status', label: 'Status', all: 'All statuses', options: ['ISSUED', 'CANCELLED'].map((value) => ({ value, label: label(value) })) }]}
@@ -49,7 +49,7 @@ export function PurchaseOrderList() {
               empty={filters.active ? 'No purchase order matches these filters.' : 'No purchase order has been generated yet.'}
               columns={[
                 { key: 'number', label: 'PO number', cell: (p) => (<><Link to={`/purchase-orders/${p.id}`}>{p.po_number}</Link><small>{date(p.po_date)}</small></>) },
-                { key: 'batch', label: 'Batch and course', cell: (p) => (<>{p.batch_name}<small>{p.course_name}</small></>) },
+                { key: 'batch', label: 'Batch and course', cell: (p) => (<>{p.batch_name}<small>{listed(p.course_name, p.centre_name)}</small></>) },
                 { key: 'annexure', label: 'Annexure', nowrap: true, cell: (p) => p.annexure_name },
                 { key: 'quantity', label: 'Quantity', num: true, cell: (p) => count(p.quantity) },
                 { key: 'taxable', label: 'Taxable', num: true, cell: (p) => inr(p.taxable_amount) },
@@ -131,6 +131,7 @@ export function PurchaseOrderPage() {
                 items={[
                   ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${p.batch_id}`}>{p.batch_name}</Link> : p.batch_name],
                   ['Course', p.course_name],
+                  p.centre_name ? ['Centre', p.centre_name] : null,
                   ['Program', p.program_name],
                   ['Annexure', p.annexure_name],
                   ['Template', `${p.template_name}, version ${p.template_version}`],

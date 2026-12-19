@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, ReasonDialog, SelectField, TextField, useForm, type Form } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { date, dateTime, fromPaise, inr, label, paise, today } from '../format';
+import { date, dateTime, fromPaise, inr, label, listed, paise, today } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { Payment, Settings, StoredDocument } from '../types';
@@ -119,7 +119,7 @@ export function PaymentTable({ rows, onChanged, short, readOnly, empty = 'No pay
   };
   const invoice: Column<Payment>[] = [
     { key: 'invoice', label: 'Invoice', cell: (p) => (<>{can('invoices.view') ? <Link to={`/invoices/${p.invoice_id}`}>{p.invoice_number}</Link> : p.invoice_number}<small>{inr(p.invoice_amount)}</small></>) },
-    { key: 'batch', label: 'Batch and milestone', cell: (p) => (<>{p.batch_name}, {p.milestone_code}<small>{p.course_name}</small></>) },
+    { key: 'batch', label: 'Batch and milestone', cell: (p) => (<>{p.batch_name}, {p.milestone_code}<small>{listed(p.course_name, p.centre_name)}</small></>) },
   ];
   return (
     <>
@@ -282,7 +282,7 @@ function PaymentDialog({ id, number, onClose, onChanged }: { id: string; number:
 
 /* ── Payment transaction history (PRD §12.5) ───────────────────────────────────────────────────────────────────────── */
 export function PaymentList() {
-  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'milestone_code', 'payment_mode', 'status']);
+  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'milestone_code', 'payment_mode', 'status']);
   const list = useLoad<Payment[], PageMeta & { totals: { received: string } }>('/payments', { ...filters.values, page: filters.page });
   const settings = useLoad<Settings>('/settings');
   return (
@@ -290,7 +290,7 @@ export function PaymentList() {
       <PageHead title="Payments" sub="Every payment received and every reversal, newest first." />
       <FilterBar
         filters={filters}
-        show={['search', 'from', 'to', 'program_id', 'course_id', 'milestone_code']}
+        show={['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'milestone_code']}
         searchLabel="Search payment, invoice or reference"
         dateLabel="Received"
         extra={[

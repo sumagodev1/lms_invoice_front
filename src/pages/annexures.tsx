@@ -30,7 +30,7 @@ export const typesOf = (rules: AnnexureRules | undefined): { type: string; alway
   TYPES.filter((t) => rules?.milestone_types[t.type]).map((t) => ({ type: t.type, always: rules!.milestone_types[t.type]! }));
 
 const FIELDS: [token: string, label: string][] = [
-  ['PROGRAM', 'Program'], ['COURSE', 'Course'], ['BATCH', 'Batch'], ['ANNEXURE', 'Annexure'], ['MILESTONE_NO', 'Milestone number'], ['MILESTONE_CODE', 'Milestone code'],
+  ['PROGRAM', 'Program'], ['COURSE', 'Course'], ['BATCH', 'Batch'], ['CENTRE', 'Centre'], ['ANNEXURE', 'Annexure'], ['MILESTONE_NO', 'Milestone number'], ['MILESTONE_CODE', 'Milestone code'],
   ['MILESTONE', 'Milestone name'], ['MILESTONE_DESCRIPTION', 'Milestone description'], ['PERCENTAGE', 'Share (%)'], ['DURATION', 'Course duration'],
 ];
 
@@ -109,7 +109,7 @@ function Annexure({ a, put, mailReady }: { a: AnnexureType; put: (a: AnnexureTyp
       {can('milestone_config.view', 'financial_config.view') ? (
         <Card
           title="Payment terms"
-          sub="How the fee is divided into invoices, when each one is due and what it needs."
+          sub="How the fee is divided into invoices, when each one is due and what it needs. Which invoice the end of a batch releases is decided here too: for a batch that comes from the other system, the completion, and whatever is counted from the end date, waits until the batch is ended there."
           actions={
             can('milestone_config.configure') ? (
               <Link className="btn ghost" to={`/config/milestones/new?annexure=${a.id}`}>
@@ -374,12 +374,12 @@ function Wording({ form, disabled, first }: { form: Form<Values>; disabled: bool
     });
   };
   const sample: Record<string, string> = {
-    PROGRAM: 'Skill Development Programme', COURSE: 'Full Stack Development', BATCH: 'FSD-001', ANNEXURE: form.values.name, MILESTONE_NO: String(first?.sequence ?? 1), MILESTONE_CODE: first?.code ?? 'M1',
+    PROGRAM: 'Skill Development Programme', COURSE: 'Full Stack Development', BATCH: 'FSD-001', CENTRE: 'Sample Centre', ANNEXURE: form.values.name, MILESTONE_NO: String(first?.sequence ?? 1), MILESTONE_CODE: first?.code ?? 'M1',
     MILESTONE: first?.name ?? 'Training Commencement', MILESTONE_DESCRIPTION: first?.description ?? 'Description of the milestone', PERCENTAGE: pct(first?.percentage ?? '50').replace('%', ''), DURATION: '3 months',
   };
   return (
     <>
-      <Field label="Description of service" required error={form.errors.invoice_description} hint="Used on new invoices, also of batches already running. Issued invoices keep their text. A part between two dashes is left out when it has no value, such as a course without a duration.">
+      <Field label="Description of service" required error={form.errors.invoice_description} hint="Used on new invoices, also of batches already running. Issued invoices keep their text. A part between two dashes is left out when it has no value, such as a batch without a centre.">
         {(a) => <textarea {...a} ref={box} className="inp" rows={2} value={text} disabled={disabled} maxLength={400} onChange={(e) => form.set('invoice_description', e.target.value)} />}
       </Field>
       {disabled ? null : (

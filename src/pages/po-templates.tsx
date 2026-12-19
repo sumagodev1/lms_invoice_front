@@ -177,6 +177,7 @@ const FIELDS: [string, string][] = [
   ['PROGRAM', 'Program'],
   ['COURSE', 'Course'],
   ['BATCH', 'Batch'],
+  ['CENTRE', 'Centre'],
   ['ANNEXURE', 'Annexure type'],
   ['BATCH_QUANTITY', 'Batch quantity'],
   ['APPROVED_QUANTITY', 'Approved candidates'],

@@ -91,7 +91,7 @@ export function ScheduleDialog({ s, onClose, onDone }: { s: MilestoneConfig; onC
       }}
     >
       <div className="dialog-text">
-        <p>Say when each invoice is due. An invoice can be counted from the batch, or from the invoice before it, so a late first invoice also moves the second.</p>
+        <p>Say when each invoice is due. An invoice can be counted from the batch, or from the invoice before it, so a late first invoice also moves the second. One counted from the end date waits until the batch has ended in the system it comes from, and then uses the real end date.</p>
       </div>
       {items.map((i, n) => {
         const method = v[`m${i.sequence}`]!;

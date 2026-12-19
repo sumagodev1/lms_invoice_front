@@ -51,6 +51,7 @@ const ReportList = page(reports, 'ReportList');
 const ReportPage = page(reports, 'ReportPage');
 const Programs = page(masters, 'ProgramsPage');
 const Courses = page(masters, 'CoursesPage');
+const Centres = page(masters, 'CentresPage');
 const Annexures = page(annexures, 'AnnexuresPage');
 const AnnexureDetail = page(annexures, 'AnnexurePage');
 const FinancialList = page(financials, 'FinancialList');
@@ -91,6 +92,7 @@ const ROUTES: [path: string, any: Permission[], element: ReactNode][] = [
   ['reports/:key', ['reports.view'], <ReportPage />],
   ['masters/programs', ['masters.view'], <Programs />],
   ['masters/courses', ['masters.view'], <Courses />],
+  ['masters/centres', ['masters.view'], <Centres />],
   ['config/annexures', ['annexure_config.view'], <Annexures />],
   ['config/annexures/:id', ['annexure_config.view'], <AnnexureDetail />],
   ['config/financials', ['financial_config.view'], <FinancialList />],

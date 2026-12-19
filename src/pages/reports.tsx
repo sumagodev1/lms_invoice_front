@@ -61,9 +61,9 @@ export function ReportPage() {
   const can = useCan();
   const reports = useLoad<ReportInfo[]>('/reports');
   const info = reports.data?.find((r) => r.key === key);
-  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'batch_id', 'annexure_type_id', 'milestone_code', 'status']);
+  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'batch_id', 'annexure_type_id', 'milestone_code', 'status']);
   const report = useLoad<ReportRow[], ReportMeta>(`/reports/${key}`, { ...filters.values, page: filters.page });
-  const shown: FilterKey[] = ['search', 'from', 'to', 'program_id', 'course_id', 'batch_id', 'annexure_type_id', ...(info?.milestone_filter ? (['milestone_code'] as const) : [])];
+  const shown: FilterKey[] = ['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'batch_id', 'annexure_type_id', ...(info?.milestone_filter ? (['milestone_code'] as const) : [])];
   return (
     <>
       <PageHead

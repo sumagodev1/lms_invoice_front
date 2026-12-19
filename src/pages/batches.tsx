@@ -7,16 +7,16 @@ import { ConfirmDialog, FormBox, orNull, ReasonDialog, SelectField, TextField, u
 import { HistoryTable, valueText } from '../components/history';
 import { Pager, Table } from '../components/table';
 import { Badge, Card, Details, Icon, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
-import { count, date, dateTime, fieldLabel, inr, label, pct } from '../format';
+import { count, date, dateTime, fieldLabel, inr, label, listed, pct } from '../format';
 import { useAction, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureType, Batch, BatchListRow, BatchMilestone, Client, Conflict, Course, HistoryRow, Program, PurchaseOrder } from '../types';
+import type { AnnexureType, Batch, BatchListRow, BatchMilestone, Centre, Client, Conflict, Course, HistoryRow, Program, PurchaseOrder } from '../types';
 import { Verifications } from './verifications';
 
 /* ── The list (PRD §4) ─────────────────────────────────────────────────────────────────────────────────────────────── */
 export function BatchList() {
   const can = useCan();
-  const filters = useFilters(['search', 'program_id', 'course_id', 'annexure_type_id', 'status', 'source', 'conflicts']);
+  const filters = useFilters(['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'status', 'source', 'conflicts']);
   const list = useLoad<BatchListRow[]>('/batches', { ...filters.values, page: filters.page });
   return (
     <>
@@ -33,8 +33,8 @@ export function BatchList() {
       />
       <FilterBar
         filters={filters}
-        show={['search', 'program_id', 'course_id', 'annexure_type_id']}
-        searchLabel="Search batch or course"
+        show={['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id']}
+        searchLabel="Search batch, course or centre"
         extra={[
           { key: 'status', label: 'Status', all: 'All statuses', options: ['DRAFT', 'APPROVED', 'CANCELLED'].map((value) => ({ value, label: label(value) })) },
           { key: 'source', label: 'Source', all: 'API and manual', options: [{ value: 'API', label: 'API' }, { value: 'MANUAL', label: 'Entered by hand' }] },
@@ -58,6 +58,7 @@ export function BatchList() {
                   cell: (b) => (
                     <>
                       <Link to={`/batches/${b.id}`}>{b.name}</Link>
+                      {b.centre_name ? <small>{b.centre_name}</small> : null}
                       {b.open_conflicts ? (
                         <small>
                           <Badge status="OPEN">
@@ -70,7 +71,7 @@ export function BatchList() {
                 },
                 { key: 'course', label: 'Course and program', cell: (b) => (<>{b.course_name ?? '–'}<small>{b.program_name}</small></>) },
                 { key: 'annexure', label: 'Annexure', nowrap: true, cell: (b) => b.annexure_name ?? '–' },
-                { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{date(b.end_date)}</small></>) },
+                { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{listed(date(b.end_date), b.external_ended_at && 'ended')}</small></>) },
                 { key: 'quantity', label: 'Batch quantity', num: true, cell: (b) => count(b.batch_quantity) },
                 { key: 'approved', label: 'Approved', num: true, cell: (b) => count(b.approved_quantity) },
                 { key: 'status', label: 'Status', cell: (b) => (<><Badge status={b.status} /><small>{b.source === 'API' ? 'From the API' : 'Entered by hand'}</small></>) },
@@ -327,16 +328,16 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
           items={[
             ['Program', b.program_name],
             ['Course', b.course_name],
+            ['Centre', b.centre_name ? `${listed(b.centre_name, b.district_name)}${b.centre_from ? ` (kept in ${b.centre_from})` : ''}` : null],
             ['Annexure', b.annexure_name],
             ['Batch quantity', `${count(b.batch_quantity)}${own('batch_quantity')}`],
             ['Approved candidates', `${count(b.approved_quantity)}${b.students_from ? ` (kept in ${b.students_from})` : own('approved_quantity')}`],
             ['Start date', `${date(b.start_date)}${own('start_date')}`],
-            ['End date', `${date(b.end_date)}${own('end_date')}`],
+            ['End date', `${date(b.end_date)}${b.end_from && !b.external_ended_at ? ` (planned: not ended in ${b.end_from} yet)` : own('end_date')}`],
             ['Client (Bill To)', b.client_name ?? 'The default client'],
             ['Client PO number', b.client_po_number],
             ['Client PO line item', b.client_po_line_item],
             ['Source', b.source === 'API' ? `API (${b.external_code ?? `id ${b.external_id}`})` : 'Entered by hand'],
-            b.centre_name ? ['Centre', [b.centre_name, b.district_name].filter(Boolean).join(', ')] : null,
             b.external_started_at ? ['Started in the other system', dateTime(b.external_started_at)] : null,
             b.external_ended_at ? ['Ended in the other system', dateTime(b.external_ended_at)] : null,
             b.last_synced_at ? ['Last synchronized', dateTime(b.last_synced_at)] : null,
@@ -522,6 +523,7 @@ const EMPTY = {
   start_date: '',
   end_date: '',
   annexure_type_id: '',
+  centre_id: '',
   client_po_number: '',
   client_po_line_item: '',
   client_id: '',
@@ -567,6 +569,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
   const programs = useLoad<Program[]>('/programs');
   const courses = useLoad<Course[]>(v.program_id ? '/courses' : null, { program_id: v.program_id });
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
+  const centres = useLoad<Centre[]>('/centres');
   const clients = useLoad<Client[]>('/clients', { active: true });
   const { busy, error, run } = useAction();
   const changed = (k: keyof Values) => v[k] !== first[k];
@@ -580,6 +583,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
       start_date: v.start_date || undefined,
       end_date: v.end_date || undefined,
       annexure_type_id: v.annexure_type_id || undefined,
+      centre_id: v.centre_id || null,
       client_po_number: orNull(v.client_po_number),
       client_po_line_item: orNull(v.client_po_line_item),
       client_id: v.client_id || null,
@@ -621,10 +625,11 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <SelectField form={form} name="course_id" label="Course" required empty={v.program_id ? 'Choose a course' : 'Choose the program first'} disabled={approved || !v.program_id} options={pick(courses.data, v.course_id)} onPick={(c) => { const its = courses.data?.find((x) => x.id === c)?.annexures ?? []; if (its.length === 1) form.set('annexure_type_id', its[0]!.id); }} />
           <TextField form={form} name="name" label="Batch name" required maxLength={200} />
           <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={approved} options={pick(annexures.data, v.annexure_type_id)} hint="Decides the milestones and the invoice of the batch. Filled in when the course has one." />
+          <SelectField form={form} name="centre_id" label="Centre" empty="Not known" disabled={!!batch?.centre_from} options={pick((centres.data ?? []).map((c) => ({ ...c, name: listed(c.name, c.district_name) })), v.centre_id)} hint={batch?.centre_from ? `Kept in ${batch.centre_from}: a change there comes here by itself.` : 'Where the batch is held. Centres are added under Courses and Centres.'} />
           <TextField form={form} name="batch_quantity" label="Batch quantity" required inputMode="numeric" disabled={approved} />
           <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" disabled={!!batch?.students_from} hint={batch?.students_from ? `Kept in ${batch.students_from}: a change there comes here by itself. The count of one invoice is changed in Course Invoicing.` : 'When known. Not more than the batch quantity.'} />
           <TextField form={form} name="start_date" label="Start date" type="date" required />
-          <TextField form={form} name="end_date" label="End date" type="date" required />
+          <TextField form={form} name="end_date" label="End date" type="date" required hint={batch?.end_from ? (batch.external_ended_at ? `The batch ended in ${batch.end_from}.` : `The planned day. When the batch ends in ${batch.end_from}, the real one comes here by itself.`) : undefined} />
           <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
           <TextField form={form} name="client_po_line_item" label="Client PO line item" maxLength={20} />
           <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />

@@ -40,7 +40,7 @@ const NAV: { title: string; items: Item[] }[] = [
   {
     title: 'Configuration',
     items: [
-      { to: '/masters/programs', label: 'Programs and Courses', icon: 'masters', any: ['masters.view'], also: ['/masters'] },
+      { to: '/masters/programs', label: 'Courses and Centres', icon: 'masters', any: ['masters.view'], also: ['/masters'] },
       { to: '/config/financials', label: 'Course Fees and GST', icon: 'rupee', any: ['financial_config.view'] },
       { to: '/config/milestones', label: 'Milestones', icon: 'milestone', any: ['milestone_config.view', 'financial_config.view'] },
       { to: '/config/annexures', label: 'Annexure Types', icon: 'annexure', any: ['annexure_config.view'] },

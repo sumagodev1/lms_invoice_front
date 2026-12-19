@@ -8,7 +8,7 @@ import { HistoryTable } from '../components/history';
 import { InvoiceSheet } from '../components/invoice-sheet';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, pct } from '../format';
+import { count, date, dateTime, inr, label, listed, pct } from '../format';
 import { useAction, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { HistoryRow, Invoice, InvoiceFull, Payment } from '../types';
@@ -22,7 +22,7 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
   const can = useCan();
   const [pdf, setPdf] = useState<Invoice | null>(null);
   const batch: Column<Invoice>[] = [
-    { key: 'batch', label: 'Batch and course', cell: (i) => (<>{i.batch_name}<small>{i.course_name}</small></>) },
+    { key: 'batch', label: 'Batch and course', cell: (i) => (<>{i.batch_name}<small>{listed(i.course_name, i.centre_name)}</small></>) },
     { key: 'milestone', label: 'Milestone', nowrap: true, cell: (i) => (<>{i.milestone_code} {pct(i.percentage)}<small>{i.annexure_name}</small></>) },
   ];
   return (
@@ -69,14 +69,14 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
 
 /* ── Invoice history (PRD §17) ─────────────────────────────────────────────────────────────────────────────────────── */
 export function InvoiceList() {
-  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'annexure_type_id', 'milestone_code', 'payment_status', 'batch_id']);
+  const filters = useFilters(['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'milestone_code', 'payment_status', 'batch_id']);
   const list = useLoad<Invoice[], PageMeta & { totals: { total: string; received: string; outstanding: string } }>('/invoices', { ...filters.values, page: filters.page });
   return (
     <>
       <PageHead title="Invoices" sub="Every tax invoice issued, with what was received against it. Cancelled invoices stay in the list with their number." />
       <FilterBar
         filters={filters}
-        show={['search', 'from', 'to', 'program_id', 'course_id', 'annexure_type_id', 'milestone_code']}
+        show={['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'milestone_code']}
         searchLabel="Search invoice or batch"
         dateLabel="Invoice date"
         extra={[{ key: 'payment_status', label: 'Status', all: 'All statuses', options: ['PAYMENT_PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'CANCELLED'].map((value) => ({ value, label: label(value) })) }]}
@@ -189,6 +189,7 @@ export function InvoicePage() {
                       ['Milestone', <Link key="m" to={`/invoicing/milestones/${i.milestone_id}`}>{`${i.milestone_code}: ${i.milestone_name}, ${pct(i.percentage)}`}</Link>],
                       ['Annexure', i.annexure_name],
                       ['Course', i.course_name],
+                      i.centre_name ? ['Centre', i.centre_name] : null,
                       ['Program', i.program_name],
                       ['Issued', `${dateTime(i.created_at)} ${i.auto_issued ? 'automatically' : `by ${i.created_by_name ?? '–'}`}`],
                     ]}

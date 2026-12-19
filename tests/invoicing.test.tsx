@@ -147,6 +147,24 @@ describe('the table of courses and milestones', () => {
     expect(within(screen.getByRole('group', { name: 'Totals of the courses shown' })).getByText('Ready to generate').nextSibling).toHaveTextContent('1');
   });
 
+  it('says whether the batch has ended where it comes from, and is filtered by centre', async () => {
+    const calls = serve({
+      'GET /auth/me': { data: user },
+      'GET /centres': { data: [{ id: 'n1', name: 'Pune', district_name: 'Pune' }, { id: 'n2', name: 'City', code: 'A', district_name: 'Nashik' }, { id: 'n3', name: 'City', code: 'B', district_name: 'Satara' }] },
+      'GET /invoicing/batches': {
+        data: [course([milestone(1)], { end_from: 'IPP', external_ended_at: null }), course([milestone(1)], { id: 'b2', name: 'Batch 2', end_from: 'IPP', external_ended_at: '2027-03-31T10:00:00.000Z' }), course([milestone(1)], { id: 'b3', name: 'Batch 3', end_from: null, external_ended_at: null })],
+        meta,
+      },
+    });
+    show(<InvoicingGrid />);
+    const ends = (await screen.findAllByRole('row')).slice(1).map((r) => (r as HTMLTableRowElement).cells[2]!.textContent);
+    expect(ends).toEqual(['31/03/2027not ended yet', '31/03/2027ended', '31/03/2027']);
+    const centre = await screen.findByLabelText('Centre');
+    expect(within(centre).getAllByRole('option').map((o) => o.textContent)).toEqual(['All centres', 'Pune', 'City, Nashik', 'City, Satara']);
+    await userEvent.selectOptions(centre, 'City, Satara');
+    await waitFor(() => expect(sent(calls, 'GET', '/invoicing/batches').at(-1)!.query).toMatchObject({ centre_id: 'n3' }));
+  });
+
   it('changes only the student count, shows the new amount first, and then who changed it', async () => {
     let n = 30;
     const calls = serve({
