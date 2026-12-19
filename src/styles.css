@@ -40,6 +40,7 @@
   --surface: #fff;
   --surface-2: #eef4fa;
   --row-hover: #f7fafd;
+  --grey-row: #f0f2f5;
   --border: #d5e0ec;
   --border-strong: #a5bbd2;
   --line: #e6edf5;
@@ -279,6 +280,8 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--border); }
 .tbl-wrap.pin th:first-child, .tbl-wrap.pin tfoot td:first-child { background: var(--surface-2); }
 .tbl-wrap.pin tbody tr:hover td:first-child { background: var(--row-hover); }
+/* Read only or no longer in force: greyed as a whole. */
+.tbl tbody tr.dim td, .tbl-wrap.pin tbody tr.dim td:first-child { background: var(--grey-row); }
 @media (max-width: 720px) { .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { min-width: 124px; max-width: 124px; overflow-wrap: break-word; } .ms { min-width: 186px; } }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px 0; font-size: 13.5px; color: var(--text-2); }
 .card.flush .pager { padding: 12px 20px; border-top: 1px solid var(--line); }

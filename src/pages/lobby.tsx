@@ -1,40 +1,65 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { ChangeConfiguration, configuredText, Terms } from '../components/batch-configuration';
+import { FilterBar } from '../components/filters';
 import { CheckField, FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
-import { Table } from '../components/table';
-import { Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, listed, pct } from '../format';
-import { countsChanged, useLoad } from '../hooks';
+import { Pager, Table } from '../components/table';
+import { Badge, PageHead, Ready, Tabs, useToast } from '../components/ui';
+import { count, date, dateTime, listed } from '../format';
+import { countsChanged, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { AnnexureType, Course, FinancialConfig, LobbyBatch, MilestoneConfig } from '../types';
-import { expected } from './annexures';
+import type { AnnexureType, Course, FinancialConfig, LobbyBatch } from '../types';
 
 /*
- * The lobby (docs/OPEN_QUESTIONS.md, Q-45): courses that have started, and approved batches, whose invoicing waits for
- * something. Each says what; once nothing is missing a batch leaves by itself and its milestones start.
+ * The started courses (docs/OPEN_QUESTIONS.md, Q-45 and Q-58). On top those whose invoicing waits for something; each says what,
+ * and once nothing is missing its milestones start by themselves. Below them those already configured: read only, and changed
+ * only after the message that says so.
  */
+const STATES = { '': 'All', WAITING: 'To configure', CONFIGURED: 'Already configured' } as const;
+type State = keyof typeof STATES;
+
 export function LobbyPage() {
   const toast = useToast();
-  const list = useLoad<LobbyBatch[]>('/lobby');
-  const [ask, setAsk] = useState<{ is: 'course' | 'annexure' | 'choose'; b: LobbyBatch } | null>(null);
+  const filters = useFilters(['state', 'search', 'centre_id']);
+  const list = useLoad<LobbyBatch[]>('/lobby', { ...filters.values, page: filters.page });
+  const counts = useLoad<{ waiting: number; configured: number }>('/lobby/count');
+  const [ask, setAsk] = useState<{ is: 'course' | 'annexure' | 'choose' | 'change'; b: LobbyBatch } | null>(null);
   const done = (message: string) => {
     toast(message);
     list.reload();
+    counts.reload();
     countsChanged();
   };
   return (
     <>
-      <PageHead title="Started Courses" sub="Courses that have started and wait for their configuration. As soon as nothing is missing, a batch leaves this list and its invoices follow the Annexure." />
+      <PageHead title="Started Courses" sub="Every batch started in the other system. Configure the ones on top; a batch that is already configured is read only." />
+      <Tabs
+        name="Started courses"
+        value={(filters.values.state in STATES ? filters.values.state : '') as State}
+        onChange={(state) => filters.set({ state })}
+        tabs={(Object.keys(STATES) as State[]).map((key) => {
+          const n = counts.data ? (key === 'WAITING' ? counts.data.waiting : key === 'CONFIGURED' ? counts.data.configured : counts.data.waiting + counts.data.configured) : null;
+          return { key, label: n === null ? STATES[key] : `${STATES[key]} (${count(n)})` };
+        })}
+      />
+      <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch, course or centre" />
       <Ready of={list}>
-        {(rows) => (
+        {(rows, meta) => (
           <>
             <Table
-              caption="Started courses that wait"
+              caption="Started courses"
               pin
               rows={rows}
               rowKey={(b) => b.id}
-              empty="Nothing waits. A course that starts in the other system appears here by itself, or goes straight to invoicing when it is already configured."
+              dim={(b) => b.state === 'CONFIGURED'}
+              empty={
+                filters.values.search || filters.values.centre_id
+                  ? 'No started course matches these filters.'
+                  : filters.values.state === 'WAITING'
+                    ? 'Nothing is left to configure.'
+                    : 'No course has started yet. One that starts in the other system appears here by itself.'
+              }
               columns={[
                 { key: 'name', label: 'Batch', cell: (b) => (<><Link to={`/batches/${b.id}`}>{b.name ?? 'Batch without a name'}</Link><small>{listed(b.external_code, b.centre_name)}</small></>) },
                 { key: 'course', label: 'Course', cell: (b) => (<>{b.course_name ?? b.external_course?.name ?? '–'}<small>{b.program_name}</small></>) },
@@ -43,9 +68,15 @@ export function LobbyPage() {
                 { key: 'started', label: 'Started there', nowrap: true, cell: (b) => (b.external_started_at ? dateTime(b.external_started_at) : '–') },
                 {
                   key: 'needs',
-                  label: 'What is missing',
+                  label: 'Configuration',
                   cell: (b) =>
-                    b.needs.length ? (
+                    b.configured ? (
+                      <>
+                        <Badge status="ACTIVE">Already configured</Badge>
+                        <small>{configuredText(b.configured).terms}</small>
+                        <small>{configuredText(b.configured).since}</small>
+                      </>
+                    ) : b.needs.length ? (
                       <ul className="blockers">
                         {b.needs.map((n) => (
                           <li key={n.code}>{n.text}</li>
@@ -60,9 +91,11 @@ export function LobbyPage() {
                 { key: 'act', label: 'Next step', cell: (b) => <Next b={b} ask={(is) => setAsk({ is, b })} /> },
               ]}
             />
+            <Pager meta={meta} onPage={filters.setPage} />
+            {ask?.is === 'change' ? <ChangeConfiguration id={ask.b.id} onClose={() => setAsk(null)} done={done} /> : null}
             {ask?.is === 'course' ? <ConfirmCourse b={ask.b} onClose={() => setAsk(null)} done={done} /> : null}
             {ask?.is === 'annexure' ? (
-              <Configure b={ask.b} from={rows.filter((x) => x.course_id === ask.b.course_id && x.start_date).map((x) => x.start_date!).sort()[0] ?? ask.b.start_date ?? ''} onClose={() => setAsk(null)} done={done} />
+              <Configure b={ask.b} from={ask.b.waiting_from ?? ask.b.start_date ?? ''} onClose={() => setAsk(null)} done={done} />
             ) : null}
             {ask?.is === 'choose' ? <Choose b={ask.b} onClose={() => setAsk(null)} done={done} /> : null}
           </>
@@ -73,8 +106,16 @@ export function LobbyPage() {
 }
 
 /* The one thing to do next, for whom may do it. */
-function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose') => void }) {
+function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose' | 'change') => void }) {
   const can = useCan();
+  if (b.state === 'CONFIGURED')
+    return can('financial_config.activate') ? (
+      <button type="button" className="btn ghost sm" onClick={() => ask('change')} aria-label={`Change: ${b.name}`}>
+        Change
+      </button>
+    ) : (
+      <span className="muted small">Read only.</span>
+    );
   const code = b.needs[0]?.code;
   const button = (is: Parameters<typeof ask>[0], text: string) => (
     <button type="button" className="btn sm" onClick={() => ask(is)} aria-label={`${text}: ${b.name}`}>
@@ -160,37 +201,6 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
         For a fee per month or day, use <Link to={`/config/financials/new?course=${b.course_id}&annexure=${v.annexure_type_id}&from=${v.effective_from}`}>the full form</Link>.
       </p>
     </FormDialog>
-  );
-}
-
-/* The payment terms the batch would get from an Annexure: those of its course, else its program, else of every course. */
-function Terms({ b, annexure }: { b: LobbyBatch; annexure: string }) {
-  const can = useCan();
-  const sets = useLoad<MilestoneConfig[]>(annexure && can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: annexure, status: 'ACTIVE' });
-  if (!annexure || !sets.data) return null;
-  const on = b.start_date ?? '';
-  const inForce = sets.data.filter((s) => s.effective_from <= on && (!s.effective_to || s.effective_to >= on));
-  const set = inForce.find((s) => s.course_id && s.course_id === b.course_id) ?? inForce.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? inForce.find((s) => !s.course_id && !s.program_id);
-  if (!set)
-    return (
-      <Notice tone="warn">
-        This Annexure has no payment terms in force on {date(b.start_date)}. <Link to={`/config/annexures/${annexure}`}>Set them first</Link>, then come back.
-      </Notice>
-    );
-  return (
-    <div style={{ marginTop: 14 }}>
-      <Table
-        caption={`Payment terms of ${set.annexure_name}`}
-        rows={set.items}
-        rowKey={(i) => String(i.sequence)}
-        empty=""
-        columns={[
-          { key: 'name', label: 'Invoice', cell: (i): ReactNode => (<><b>{i.code}</b> {i.name}</>) },
-          { key: 'share', label: 'Share', num: true, cell: (i) => pct(i.percentage) },
-          { key: 'when', label: 'When', cell: expected },
-        ]}
-      />
-    </div>
   );
 }
 

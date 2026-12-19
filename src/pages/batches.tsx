@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { ChangeConfiguration, feeText } from '../components/batch-configuration';
 import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { ConfirmDialog, FormBox, orNull, ReasonDialog, SelectField, TextField, useForm, whole } from '../components/form';
@@ -102,7 +103,7 @@ export function BatchList() {
 }
 
 /* ── One batch ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
-type Dialog = { is: 'approve' | 'cancel' | 'delete' | 'revise' } | { is: 'mark' | 'unmark'; m: BatchMilestone } | { is: 'accept' | 'dismiss'; c: Conflict };
+type Dialog = { is: 'approve' | 'cancel' | 'delete' | 'change' } | { is: 'mark' | 'unmark'; m: BatchMilestone } | { is: 'accept' | 'dismiss'; c: Conflict };
 const TABS = { overview: 'Overview', verifications: 'Verifications', orders: 'Purchase orders', history: 'History' } as const;
 type Tab = keyof typeof TABS;
 
@@ -155,6 +156,12 @@ export function BatchPage() {
               {start.error ? <div>{start.error.message}</div> : null}
             </Notice>
           ) : null}
+          {b.status === 'APPROVED' && b.snapshot ? (
+            <Notice tone="info">
+              The invoice for this batch is already configured: {b.annexure_name}, {feeText(b.snapshot.terms.financial)}. It is read only
+              {can('financial_config.activate', 'batches.edit') ? '; a change asks first, needs a reason and is kept in the history' : ''}.
+            </Notice>
+          ) : null}
           {b.conflicts.length ? <Conflicts rows={b.conflicts} can={can('batches.edit')} ask={setDialog} /> : null}
           {allowed.length > 1 ? (
             <Tabs name="Batch" value={tab} onChange={(t) => view.set({ tab: t === 'overview' ? '' : t })} tabs={allowed.map((key) => ({ key, label: TABS[key] }))} />
@@ -196,13 +203,14 @@ export function BatchPage() {
               save={(reason) => send(`/batches/${b.id}/cancel`, { reason })}
             />
           ) : null}
-          {dialog?.is === 'revise' ? (
-            <ReasonDialog
-              title="Revise the financial terms"
-              text="The terms are taken again from the configuration now in force. Milestones that already have an invoice keep their terms, and the earlier terms stay in the history."
-              saveLabel="Revise terms"
+          {dialog?.is === 'change' ? (
+            <ChangeConfiguration
+              id={b.id}
               onClose={close}
-              save={(reason) => send(`/batches/${b.id}/revise-terms`, { reason })}
+              done={(message) => {
+                toast(message);
+                batch.reload();
+              }}
             />
           ) : null}
           {dialog?.is === 'mark' ? (
@@ -257,8 +265,8 @@ function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
         </Link>
       ) : null}
       {approved && b.snapshot && can('financial_config.activate') ? (
-        <button type="button" className="btn ghost" onClick={() => ask({ is: 'revise' })}>
-          Revise terms
+        <button type="button" className="btn ghost" onClick={() => ask({ is: 'change' })}>
+          Change configuration
         </button>
       ) : null}
       {draft && can('batches.delete') ? (
@@ -542,12 +550,32 @@ export const BatchNew = () => (
 export function BatchEdit() {
   const { id } = useParams();
   const batch = useLoad<Batch>(`/batches/${id}`);
+  const [sure, setSure] = useState(false);
   return (
     <Ready of={batch}>
       {(b) => (
         <>
           <PageHead title={`Edit ${b.name}`} back={{ to: `/batches/${b.id}`, label: b.name }} />
-          {b.status === 'CANCELLED' ? <Notice tone="info">This batch is cancelled and can no longer be changed.</Notice> : <BatchForm batch={b} />}
+          {b.status === 'CANCELLED' ? (
+            <Notice tone="info">This batch is cancelled and can no longer be changed.</Notice>
+          ) : b.status === 'APPROVED' && b.snapshot && !sure ? (
+            <Card>
+              <Notice tone="warn">The invoice for this batch is already configured, so the batch is read only.</Notice>
+              <p>
+                You can still change its name, dates, client and client PO number, with a reason. Other dates move the invoices that are not issued yet. Its Annexure and fee are changed with Change configuration on the page of the batch.
+              </p>
+              <div className="actions">
+                <Link className="btn ghost" to={`/batches/${b.id}`}>
+                  Keep it as it is
+                </Link>
+                <button type="button" className="btn" onClick={() => setSure(true)}>
+                  Edit it anyway
+                </button>
+              </div>
+            </Card>
+          ) : (
+            <BatchForm batch={b} />
+          )}
         </>
       )}
     </Ready>

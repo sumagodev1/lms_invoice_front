@@ -148,6 +148,17 @@ export interface LobbyBatch {
   district_name: string | null;
   external_started_at: string | null;
   external_ended_at: string | null;
+  state: 'WAITING' | 'CONFIGURED';
+  waiting_from: string | null;
+  configured:
+    | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
+        revision: number;
+        at: string;
+        by: string | null;
+        annexure_name: string;
+        milestones: { code: string; percentage: string; status: string; invoiced: boolean }[];
+      })
+    | null;
   needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
   suggestions: { id: string; name: string; code: string | null; category: string | null }[];
 }
@@ -332,6 +343,7 @@ export interface Batch extends BatchBase {
     terms: { financial: FinancialTerms; milestone_set: { name: string; version: number } };
   } | null;
   conflicts: Conflict[];
+  purchase_orders?: { id: string; po_number: string; status: 'ISSUED' | 'CANCELLED' }[];
   terms_problem: string | null;
 }
 export interface HistoryRow {
