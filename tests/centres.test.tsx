@@ -57,13 +57,33 @@ describe('the centre and the end of a batch', () => {
   });
 
   it('the centre is chosen here otherwise', async () => {
-    const calls = edit(batch({ centre_from: null, end_from: null, centre_id: null, centre_name: null }), { 'PATCH /batches/b1': { message: 'Saved', data: { id: 'b1' } } });
+    const calls = edit(batch({ centre_from: null, end_from: null, centre_id: null, centre_name: null, engagement_order: 'TEST/WO/01 dated 01/12/2026' }), { 'PATCH /batches/b1': { message: 'Saved', data: { id: 'b1' } } });
     const field = await screen.findByLabelText(/^Centre/);
     await waitFor(() => expect(within(field).getByRole('option', { name: 'Nagpur' })).toBeInTheDocument());
     await userEvent.selectOptions(field, 'Nagpur');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved', { selector: 'p' })).toBeInTheDocument();
     expect(sent(calls, 'PATCH')[0]!.body).toEqual({ centre_id: 'n2' });
+  });
+
+  it('needs an engagement order: filled in from the last batch when the client has none, and never left empty', async () => {
+    const calls = edit(batch({ centre_from: null, end_from: null, engagement_order: null }), {
+      'GET /batches/engagement-order': { data: { order: 'TEST/WO/03 dated 10/12/2026', from: 'LAST_BATCH' } },
+      'PATCH /batches/b1': { message: 'Saved', data: { id: 'b1' } },
+    });
+    const order = await screen.findByLabelText(/^Engagement Order/);
+    await waitFor(() => expect(order).toHaveValue('TEST/WO/03 dated 10/12/2026'));
+    expect(order).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByText(/Filled in from the last batch that has one/)).toBeInTheDocument();
+    await userEvent.clear(order);
+    await userEvent.type(screen.getByLabelText(/^Remarks/), 'Checked');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter the engagement order: it is printed on the invoices of this batch')).toBeInTheDocument();
+    expect(sent(calls, 'PATCH')).toHaveLength(0);
+    await userEvent.type(order, 'TEST/WO/04 dated 11/12/2026');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved', { selector: 'p' })).toBeInTheDocument();
+    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ engagement_order: 'TEST/WO/04 dated 11/12/2026', remarks: 'Checked' });
   });
 });
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { ChangeConfiguration, feeText } from '../components/batch-configuration';
@@ -589,6 +589,15 @@ export function BatchEdit() {
 const pick = <T extends { id: string; name: string; is_active?: boolean }>(rows: T[] | null, current: string) =>
   (rows ?? []).filter((r) => r.is_active !== false || r.id === current).map((r) => ({ value: r.id, label: r.name }));
 
+/* What the hint under Engagement Order says: printed on the invoices, and where a filled-in value comes from. */
+function orderHint(own: string | null, value: string, s: { order: string | null; from: string | null } | null): string {
+  const base = 'Printed on the invoices of this batch.';
+  if (own && value === own) return base;
+  if (s?.order && value === s.order)
+    return `${base} ${{ CLIENT: 'Filled in from the client.', LAST_BATCH: 'Filled in from the last batch that has one: change it if this batch has another order.', OTHER_CLIENT: 'Filled in from a client: change it if this batch has another order.' }[s.from ?? 'CLIENT'] ?? ''}`;
+  return value.trim() ? base : `${base} It can also be kept on the client (Settings, Clients) to be filled in by itself.`;
+}
+
 function BatchForm({ batch }: { batch?: Batch }) {
   const go = useNavigate();
   const toast = useToast();
@@ -603,9 +612,21 @@ function BatchForm({ batch }: { batch?: Batch }) {
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
   const centres = useLoad<Centre[]>('/centres');
   const clients = useLoad<Client[]>('/clients', { active: true });
+  /* The engagement order to fill in when the batch has none: the client's, else the last one entered. */
+  const suggestion = useLoad<{ order: string | null; from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null }>('/batches/engagement-order', v.client_id ? { client_id: v.client_id } : undefined);
+  const suggested = suggestion.data;
+  useEffect(() => {
+    if (suggested?.order && !form.values.engagement_order.trim()) form.set('engagement_order', suggested.order);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggested]);
   const { busy, error, run } = useAction();
   const changed = (k: keyof Values) => v[k] !== first[k];
   const save = async () => {
+    /* Compulsory: every invoice of the batch prints it. */
+    if (!v.engagement_order.trim()) {
+      form.setErrors({ engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' });
+      return;
+    }
     const all: Partial<Record<keyof Values, unknown>> = {
       program_id: v.program_id || undefined,
       course_id: v.course_id || undefined,
@@ -667,7 +688,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
           <TextField form={form} name="client_po_line_item" label="Client PO line item" maxLength={20} />
           <TextField form={form} name="client_po_date" label="Client PO date" type="date" hint="Printed with the order number: 6500000000 dated 02/12/2026." />
-          <TextField form={form} name="engagement_order" label="Engagement Order" wide maxLength={200} hint="Printed on the invoices of this batch. Empty: the one of the client." />
+          <TextField form={form} name="engagement_order" label="Engagement Order" required wide maxLength={200} hint={orderHint(batch?.engagement_order ?? null, v.engagement_order, suggested ?? null)} />
           <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />
           <TextField form={form} name="remarks" label="Remarks" wide rows={3} maxLength={2000} />
           {approved ? <TextField form={form} name="reason" label="Reason for the change" wide rows={2} required maxLength={1000} /> : null}
