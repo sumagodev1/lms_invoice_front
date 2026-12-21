@@ -596,6 +596,8 @@ export interface MilestoneDetails {
     placement_threshold: string | null;
   };
   batch: { id: string; name: string; status: string; start_date: string; end_date: string; client_po_number: string | null };
+  /* What the invoice prints as its references (OPEN_QUESTIONS Q-66). */
+  references: InvoiceReferences;
   program: { id: string; name: string };
   course: { id: string; name: string; code: string | null };
   annexure: { id: string; code: string; name: string };
@@ -609,6 +611,18 @@ export interface MilestoneDetails {
   approvals: { id: string; kind: string; status: string; event_date: string; submitted_at: string; submitted_by_name: string; decided_at: string | null; decided_by_name: string | null; decision_reason: string | null; placement_percentage: string | null }[];
   quantity_history: QuantityChange[];
 }
+export interface InvoiceReferences {
+  /* The batch's own; else the client's is printed. */
+  engagement_order: string | null;
+  client_engagement_order: string | null;
+  /* The client's order on the batch; else the purchase order issued here is printed. */
+  client_po_number: string | null;
+  client_po_date: string | null;
+  purchase_order: { number: string; date: string } | null;
+  /* None of them may be empty when the invoice is issued. */
+  required: boolean;
+}
+
 export interface QuantityPreview {
   quantity: number;
   limit: number;
@@ -743,6 +757,7 @@ export interface Settings {
   payment_modes: string[];
   payment_allow_overpayment: boolean;
   configure_each_batch: boolean;
+  invoice_references_required: boolean;
 }
 export interface JobRow {
   key: string;

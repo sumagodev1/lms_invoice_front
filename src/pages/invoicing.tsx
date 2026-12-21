@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
 import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
-import { ConfirmDialog, FormDialog, TextField, useForm } from '../components/form';
+import { FormDialog, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, inr, label, listed, pct } from '../format';
@@ -23,7 +23,7 @@ const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', '
  * it is kept and shown.
  */
 type GridMeta = { page: number; limit: number; total: number; totalPages: number; max_milestones: number; totals: GridTotals };
-type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf'; b: GridBatch; m: GridMilestone; /* Opened from the generate dialog: go back to it. */ back?: boolean };
+type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf'; b: GridBatch; m: GridMilestone };
 /* Whether the other system has ended it: only then its completion can be invoiced. */
 const ended = (b: GridBatch) => (b.external_ended_at ? 'ended' : b.end_from ? 'not ended yet' : null);
 export function InvoicingGrid() {
@@ -39,7 +39,7 @@ export function InvoicingGrid() {
     list.reload();
     countsChanged();
   };
-  const close = () => setDialog((d) => (d?.back ? { ...d, is: 'generate', back: false } : null));
+  const close = () => setDialog(null);
   const what = dialog ? `${dialog.m.code} of ${dialog.b.course_name}, ${dialog.b.name}` : '';
   return (
     <>
@@ -93,7 +93,6 @@ export function InvoicingGrid() {
           milestoneId={dialog.m.id}
           title={what}
           onClose={close}
-          onCount={() => setDialog({ ...dialog, is: 'count', back: true })}
           onDone={(message, invoice) => {
             done(message);
             if (can('invoices.download')) setPdf(invoice);
@@ -239,60 +238,160 @@ function QuantityLog({ milestoneId, title, onClose }: { milestoneId: string; tit
 }
 
 /* Shows what the invoice will say before it is issued: an issued invoice is never changed. */
-export function GenerateDialog({ milestoneId, title, onClose, onDone, onCount }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void; onCount?: () => void }) {
-  const can = useCan();
+/*
+ * Generate invoice shows what the invoice will print and lets it be put right first (OPEN_QUESTIONS Q-66): the student count, the
+ * Batch-wise Order with its date and the Engagement Order. What is empty must be entered when the setting says so. All of it is
+ * saved with the invoice, in one step: nothing is kept if the invoice is not issued.
+ */
+export function GenerateDialog({ milestoneId, title, onClose, onDone }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
   const details = useLoad<MilestoneDetails>(`/batch-milestones/${milestoneId}/details`);
   const d = details.data;
+  if (!d)
+    return (
+      <Modal title={`Generate the invoice for ${title}`} onClose={onClose}>
+        <p>{details.error ? details.error.message : 'Loading the invoice…'}</p>
+      </Modal>
+    );
+  return <GenerateForm d={d} title={title} onClose={onClose} onDone={onDone} reload={details.reload} />;
+}
+
+type Refs = { client_po_number: string; client_po_date: string; engagement_order: string };
+const REF_KEYS = ['client_po_number', 'client_po_date', 'engagement_order'] as const;
+
+function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetails; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void; reload: () => void }) {
+  const can = useCan();
+  const r = d.references;
+  const [start] = useState<Refs & { quantity: string }>(() => ({
+    quantity: String(d.quantities.invoice),
+    client_po_number: r.client_po_number ?? '',
+    client_po_date: r.client_po_date ?? '',
+    engagement_order: r.engagement_order ?? r.client_engagement_order ?? '',
+  }));
+  const form = useForm({ ...start, reason: '' });
+  const v = form.values;
+  const mayCount = can('invoices.update_quantity');
+  /* The order issued here is printed while the batch has no order of the client. */
+  const sarthiPo = !v.client_po_number.trim() ? r.purchase_order : null;
+  const changed = REF_KEYS.filter((k) => v[k].trim() !== start[k]);
+  const recount = v.quantity.trim() !== start.quantity;
+  /* Like the server: a new count, and what replaces a value the batch has, need a reason; what fills an empty one does not. */
+  const replaced = changed.filter((k) => (k === 'engagement_order' ? r.engagement_order : r[k]) != null);
+  const needReason = recount || replaced.length > 0;
+
+  const typed = useSettled(recount ? v.quantity.trim() : '', 250);
+  const valid = /^[1-9]\d{0,6}$/.test(typed) ? typed : null;
+  const [preview, setPreview] = useState<{ p: QuantityPreview | null; error: string | null }>({ p: null, error: null });
+  useEffect(() => {
+    if (!valid) {
+      setPreview({ p: null, error: null });
+      return undefined;
+    }
+    const stop = new AbortController();
+    api
+      .get<QuantityPreview>(`/batch-milestones/${d.milestone.id}/quantity-preview`, { quantity: valid }, stop.signal)
+      .then((x) => setPreview({ p: x.data, error: null }))
+      .catch((e: unknown) => {
+        if (!stop.signal.aborted) setPreview({ p: null, error: e instanceof ApiError && e.status === 422 ? null : messageOf(e) });
+      });
+    return () => stop.abort();
+  }, [valid, d.milestone.id]);
+  const p = recount && preview.p?.quantity === Number(v.quantity.trim()) ? preview.p : null;
+  const amounts = recount ? p?.amounts ?? null : d.amounts;
+
+  const engagementHint = !r.engagement_order && r.client_engagement_order && v.engagement_order.trim() === r.client_engagement_order
+    ? "The client's (Settings → Clients). A change here is kept for this batch only."
+    : 'Printed as entered, such as: work order number dated 09/12/2026.';
   return (
-    <ConfirmDialog
-      title={`Generate the invoice for ${title}?`}
-      yes="Generate invoice"
-      ready={!!d}
+    <FormDialog
+      title={`Generate the invoice for ${title}`}
+      form={form}
+      saveLabel="Generate invoice"
+      size="wide"
+      confirm
       onClose={onClose}
+      check={(x) => {
+        const wrong: Record<string, string> = {};
+        if (!/^[1-9]\d{0,6}$/.test(x.quantity.trim())) wrong.quantity = 'Enter a positive whole number';
+        else if (recount && !p) wrong.quantity = 'Wait for the new amount to show';
+        if (r.required) {
+          if (!x.engagement_order.trim()) wrong.engagement_order = 'Enter the Engagement Order: it is printed on the invoice';
+          if (!x.client_po_number.trim() && !r.purchase_order) wrong.client_po_number = 'Enter the Batch-wise Order number: it is printed on the invoice';
+          if (x.client_po_number.trim() && !x.client_po_date) wrong.client_po_date = 'Enter the date of the Batch-wise Order: it is printed on the invoice';
+        }
+        if (!x.client_po_number.trim() && x.client_po_date) wrong.client_po_number = 'Enter the order number of this date';
+        if (needReason && x.reason.trim().length < 3) wrong.reason = 'Reason is required (at least 3 characters)';
+        return wrong;
+      }}
       save={async () => {
+        const body: Record<string, unknown> = { expected_total: amounts!.total };
+        if (recount) body.quantity = Number(v.quantity.trim());
+        for (const k of changed) body[k] = v[k].trim() || null;
+        if (needReason) body.reason = v.reason.trim();
         /* With the total on screen: if someone changed the count meanwhile, nothing is issued and the new amount is shown. */
-        const r = await api.post<Invoice>(`/batch-milestones/${milestoneId}/invoices`, { expected_total: d!.amounts.total }).catch((e: unknown) => {
-          details.reload();
+        const res = await api.post<Invoice>(`/batch-milestones/${d.milestone.id}/invoices`, body).catch((e: unknown) => {
+          reload();
           throw e;
         });
-        onDone(`${r.message}: ${r.data.invoice_number}`, r.data);
+        onDone(`${res.message}: ${res.data.invoice_number}`, res.data);
       }}
     >
-      {d ? (
-        <>
-          <table className="money-sum">
-            <tbody>
-              <tr>
-                <td>{d.milestone.name}</td>
-                <td>{pct(d.milestone.percentage)}</td>
-              </tr>
-              <tr>
-                <td>
-                  Students{' '}
-                  {onCount && can('invoices.update_quantity') ? (
-                    <button type="button" className="link-btn" onClick={onCount}>
-                      Change the count
-                    </button>
-                  ) : null}
-                </td>
-                <td>{count(d.quantities.invoice)}</td>
-              </tr>
-              <tr>
-                <td>SAC code</td>
-                <td>{d.sac_code ?? 'None'}</td>
-              </tr>
-              <AmountRows a={d.amounts} />
-            </tbody>
-          </table>
-          {d.sac_code ? null : <Notice tone="info">No SAC code is set, so the invoice is printed without one. It can be entered in the settings or on the course first.</Notice>}
-          <p style={{ marginTop: 12 }}>The tax invoice gets the next number and today's date. It is never changed afterwards; a mistake is corrected by cancelling it with a reason.</p>
-        </>
-      ) : details.error ? (
-        <p>{details.error.message}</p>
-      ) : (
-        <p>Loading the amounts…</p>
-      )}
-    </ConfirmDialog>
+      <p style={{ marginTop: 0 }}>Check what the invoice prints. A change made here is saved with the invoice, and kept in the log with your name.</p>
+      <div className="form-grid">
+        <TextField
+          form={form}
+          name="quantity"
+          label="Students to invoice"
+          inputMode="numeric"
+          required
+          disabled={!mayCount}
+          hint={mayCount ? `Now ${count(d.quantities.invoice)}. ${d.quantities.students_from && d.quantities.approved ? `${d.quantities.students_from} has ${count(d.quantities.approved)} students in this batch; this changes only this invoice.` : `The batch allows up to ${count(d.quantities.limit)}.`}` : 'Your role may not change the count.'}
+        />
+        <div />
+        <TextField
+          form={form}
+          name="client_po_number"
+          label="Batch-wise Order number"
+          required={r.required && !r.purchase_order}
+          maxLength={60}
+          hint={sarthiPo ? `Printed now: purchase order ${sarthiPo.number} dated ${date(sarthiPo.date)}. Enter the client's order to print it instead.` : 'The order of the client for this batch.'}
+        />
+        <TextField form={form} name="client_po_date" label="Batch-wise Order date" type="date" required={r.required && !sarthiPo} hint="Printed with the number: 6500000000 dated 02/12/2026." />
+        <TextField form={form} name="engagement_order" label="Engagement Order" required={r.required} wide maxLength={200} hint={engagementHint} />
+        {needReason ? <TextField form={form} name="reason" label="Reason for the change" rows={2} required wide maxLength={1000} hint="Needed for a new student count, or an order that replaces another." /> : null}
+      </div>
+      {p?.exceeds_limit ? (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="warn">
+            This is more than the batch allows ({count(p.limit)}). {can('invoices.exceed_quantity') ? 'Your role may do this; it is recorded with your reason.' : 'Your role may not do this.'}
+          </Notice>
+        </div>
+      ) : null}
+      {preview.error ? <Notice tone="error">{preview.error}</Notice> : null}
+      <table className="money-sum" style={{ marginTop: 14 }}>
+        <tbody>
+          <tr>
+            <td>{d.milestone.name}</td>
+            <td>{pct(d.milestone.percentage)}</td>
+          </tr>
+          <tr>
+            <td>Students</td>
+            <td>{count(recount && /^[1-9]\d{0,6}$/.test(v.quantity.trim()) ? Number(v.quantity.trim()) : d.quantities.invoice)}</td>
+          </tr>
+          <tr>
+            <td>SAC code</td>
+            <td>{d.sac_code ?? 'None'}</td>
+          </tr>
+          {amounts ? <AmountRows a={amounts} /> : (
+            <tr>
+              <td>Amount</td>
+              <td>Calculating…</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {d.sac_code ? null : <Notice tone="info">No SAC code is set, so the invoice is printed without one. It can be entered in the settings or on the course first.</Notice>}
+      <p style={{ marginTop: 12 }}>The tax invoice gets the next number and today's date. It is never changed afterwards; a mistake is corrected by cancelling it with a reason.</p>
+    </FormDialog>
   );
 }
 
@@ -469,7 +568,7 @@ export function MilestonePage() {
                 <QuantityHistory rows={d.quantity_history} />
               </Card>
             ) : null}
-            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} onCount={() => setDialog('quantity')} /> : null}
+            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
             {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
             {dialog === 'payment' && inv ? <AddPayment invoice={inv} onClose={close} onDone={done} /> : null}
             {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}

@@ -398,6 +398,7 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
           <SelectField form={form} name="invoice_quantity_default" label="First invoice quantity" disabled={!may} options={[{ value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }, { value: 'ORIGINAL', label: 'The batch quantity' }]} />
           <SelectField form={form} name="po_quantity_basis" label="A purchase order is valued on" disabled={!may} options={[{ value: 'ORIGINAL', label: 'The batch quantity' }, { value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }]} />
           <CheckField form={form} name="invoice_needs_verification" label="An invoice waits until the verifications of its milestone are approved" disabled={!may} hint="Off: Generate invoice is on as soon as the Annexure's own condition is met, such as its day. A placement milestone always needs its placement figures." />
+          <CheckField form={form} name="invoice_references_required" label="An invoice is issued only with its Engagement Order and Batch-wise Order (number and date)" disabled={!may} hint="On: Generate invoice asks for what is empty, and an automatic invoice waits with a notification saying what is missing. Off: an empty reference is printed empty." />
           <CheckField form={form} name="verification_self_approval" label="Who submitted a verification may also approve it" disabled={!may} wide={false} />
         </div>
         <h3>Started courses</h3>

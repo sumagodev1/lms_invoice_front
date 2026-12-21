@@ -169,7 +169,7 @@ export function FormBox({ onSubmit, error, shown, children, actions }: { onSubmi
  * A dialog with a form. `save` sends it and is shown its field errors; when it succeeds the dialog closes itself
  * (`onClose`), unless `save` answers false.
  */
-export function FormDialog<T extends object>({ title, form, save, saveLabel = 'Save', onClose, children, size, danger, check }: {
+export function FormDialog<T extends object>({ title, form, save, saveLabel = 'Save', onClose, children, size, danger, check, confirm }: {
   title: string;
   form: Form<T>;
   save: () => Promise<unknown>;
@@ -179,6 +179,8 @@ export function FormDialog<T extends object>({ title, form, save, saveLabel = 'S
   size?: 'wide' | 'full';
   danger?: boolean;
   check?: (v: T) => Record<string, string>;
+  /* What cannot be undone (issuing an invoice): opens with the focus on Cancel, so an Enter as it opens does nothing. */
+  confirm?: boolean;
 }) {
   const action = useAction();
   const submit = async () => {
@@ -198,14 +200,14 @@ export function FormDialog<T extends object>({ title, form, save, saveLabel = 'S
     else if (done) onClose();
   };
   return (
-    <Modal title={title} onClose={onClose} size={size}>
+    <Modal title={title} onClose={onClose} size={size} alert={confirm}>
       <FormBox
         onSubmit={submit}
         error={action.error}
         shown={Object.keys(form.values)}
         actions={
           <>
-            <button type="button" className="btn ghost" onClick={onClose} disabled={action.busy}>
+            <button type="button" className="btn ghost" onClick={onClose} disabled={action.busy} data-autofocus={confirm || undefined}>
               {danger ? 'Go back' : 'Cancel'}
             </button>
             <button type="submit" className={danger ? 'btn danger solid' : 'btn'} disabled={action.busy}>

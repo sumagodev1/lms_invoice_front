@@ -69,9 +69,12 @@ describe('recording a payment', () => {
 });
 
 describe('generating an invoice', () => {
+  const references = { engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2026-12-02', purchase_order: null, required: true };
   const details = {
     'GET /batch-milestones/m1/details': {
-      data: { milestone: { name: 'Training Commencement', percentage: '50.00' }, quantities: { invoice: 28 }, amounts: { taxable: '280000.00', gst: '50400.00', total: '330400.00' }, sac_code: '999999' },
+      data: {
+        milestone: { id: 'm1', name: 'Training Commencement', percentage: '50.00' }, quantities: { invoice: 28, limit: 30 }, amounts: { taxable: '280000.00', gst: '50400.00', total: '330400.00' }, sac_code: '999999', references,
+      },
     },
   };
 
@@ -80,13 +83,19 @@ describe('generating an invoice', () => {
     const calls = serve({ ...me, ...details, 'POST /batch-milestones/m1/invoices': () => new Promise((r) => { answer = () => r({ message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0007' } }); }) });
     const onDone = vi.fn();
     show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Generate the invoice for FSD-001, M1?' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Generate the invoice for FSD-001, M1' }));
     expect(await dialog.findByText('₹3,30,400.00')).toBeInTheDocument();
     expect(dialog.getByText('28')).toBeInTheDocument();
     expect(dialog.getByText('999999')).toBeInTheDocument();
     expect(dialog.queryByText(/No SAC code is set/)).not.toBeInTheDocument();
+    /* What it prints, to be checked first. */
+    expect(dialog.getByLabelText(/Batch-wise Order number/)).toHaveValue('TEST/PO/1');
+    expect(dialog.getByLabelText(/Batch-wise Order date/)).toHaveValue('2026-12-02');
+    expect(dialog.getByLabelText(/Engagement Order/)).toHaveValue('TEST/WO/01 dated 01/12/2026');
+    /* The count may not be changed without the permission. */
+    expect(dialog.getByLabelText(/Students to invoice/)).toBeDisabled();
     /* Enter on the dialog as it opens must not make an invoice. */
-    expect(dialog.getByRole('button', { name: 'No, go back' })).toHaveFocus();
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await userEvent.dblClick(dialog.getByRole('button', { name: 'Generate invoice' }));
     expect(dialog.getByRole('button', { name: 'Please wait…' })).toBeDisabled();
     answer();
@@ -113,6 +122,55 @@ describe('generating an invoice', () => {
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it('asks for what the invoice would print empty; what fills it needs no reason', async () => {
+    const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, engagement_order: null, client_engagement_order: 'TEST/WO/02 dated 03/12/2026', client_po_number: null, client_po_date: null } };
+    const calls = serve({ ...me, 'GET /batch-milestones/m1/details': { data }, 'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0008' } } });
+    const onDone = vi.fn();
+    show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    /* The client's engagement order is printed when the batch has none. */
+    expect(await dialog.findByLabelText(/Engagement Order/)).toHaveValue('TEST/WO/02 dated 03/12/2026');
+    expect(dialog.getByText(/The client's \(Settings → Clients\)/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    expect(await dialog.findByText('Enter the Batch-wise Order number: it is printed on the invoice')).toBeInTheDocument();
+    expect(sent(calls, 'POST')).toHaveLength(0);
+    await userEvent.type(dialog.getByLabelText(/Batch-wise Order number/), 'TEST/PO/7');
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    expect(await dialog.findByText('Enter the date of the Batch-wise Order: it is printed on the invoice')).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/Batch-wise Order date/), '2026-12-05');
+    expect(dialog.queryByLabelText(/Reason/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Invoice generated: INV/2026-27/0008', expect.anything()));
+    /* Only what was entered goes with it. */
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.00', client_po_number: 'TEST/PO/7', client_po_date: '2026-12-05' }]);
+  });
+
+  it('changes the student count and an order with one reason, and issues on the new amount', async () => {
+    const calls = serve({
+      'GET /auth/me': { data: person('Kiran', 'invoices.generate', 'invoices.update_quantity') },
+      ...details,
+      'GET /batch-milestones/m1/quantity-preview': { data: { quantity: 25, limit: 30, exceeds_limit: false, current: { quantity: 28, taxable: '280000.00', gst: '50400.00', total: '330400.00' }, amounts: { taxable: '250000.00', gst: '45000.00', total: '295000.00' } } },
+      'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0009' } },
+    });
+    const onDone = vi.fn();
+    show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const students = await dialog.findByLabelText(/Students to invoice/);
+    await userEvent.clear(students);
+    await userEvent.type(students, '25');
+    expect(await dialog.findByText('₹2,95,000.00')).toBeInTheDocument();
+    const order = dialog.getByLabelText(/Batch-wise Order number/);
+    await userEvent.clear(order);
+    await userEvent.type(order, 'TEST/PO/2');
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    expect(await dialog.findByText('Reason is required (at least 3 characters)')).toBeInTheDocument();
+    expect(sent(calls, 'POST')).toHaveLength(0);
+    await userEvent.type(dialog.getByLabelText(/Reason/), 'Three left; the order was renumbered');
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('Invoice generated: INV/2026-27/0009', expect.anything()));
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '295000.00', quantity: 25, client_po_number: 'TEST/PO/2', reason: 'Three left; the order was renumbered' }]);
+  });
 });
 
 describe('the table of courses and milestones', () => {
@@ -131,6 +189,7 @@ describe('the table of courses and milestones', () => {
   const user = person('Meera', 'invoices.view', 'invoices.generate', 'invoices.update_quantity', 'payments.add');
   const detailsOf = (n: number) => ({
     milestone: { id: 'm1', code: 'M1', name: 'First day', percentage: '50.00' }, batch: { id: 'b1', name: 'Batch 1' }, quantities: { original: 30, approved: 30, invoice: n, source: 'DEFAULT', limit: 30 }, amounts: amounts(n), sac_code: '999293',
+    references: { engagement_order: 'TEST/WO/01', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2027-01-01', purchase_order: null, required: true },
   });
 
   it('has course, start, end, and one column per milestone; only a reached milestone can be generated', async () => {
@@ -185,20 +244,16 @@ describe('the table of courses and milestones', () => {
       'GET /batch-milestones/m1/quantity-history': { data: [{ id: 1, previous_quantity: 30, new_quantity: 28, previous_total: '177000.00', new_total: '165200.00', exceeds_limit: false, reason: 'Two did not join', changed_by_name: 'Meera', changed_at: '2027-01-02T05:00:00.000Z' }] },
     });
     show(<InvoicingGrid />);
-    /* From the generate dialog, and back to it with the new amount. */
-    await userEvent.click(await screen.findByRole('button', { name: 'Generate invoice: M1, Batch 1' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Change the count' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change the student count: M1, Batch 1' }));
     const students = await screen.findByLabelText(/Students to invoice/);
     await userEvent.clear(students);
     await userEvent.type(students, '28');
     expect(await screen.findByText('New (28)')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/Reason/), 'Two did not join');
     await userEvent.click(screen.getByRole('button', { name: 'Save and recalculate' }));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    expect(await dialog.findByText('₹1,65,200.00')).toBeInTheDocument();
+    expect((await screen.findAllByText('₹1,65,200.00')).length).toBeGreaterThan(0);
     expect(sent(calls, 'PATCH').map((c) => c.body)).toEqual([{ quantity: 28, reason: 'Two did not join' }]);
     expect(sent(calls, 'POST')).toHaveLength(0);
-    await userEvent.click(dialog.getByRole('button', { name: 'No, go back' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Student count log: M1, Batch 1' }));
     expect(await screen.findByText('Two did not join')).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Meera' })).toBeInTheDocument();
