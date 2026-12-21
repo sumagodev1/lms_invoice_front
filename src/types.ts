@@ -156,6 +156,8 @@ export interface LobbyBatch {
   /* What Configure fills in when the batch has none, and from where. */
   suggested_engagement_order: string | null;
   suggested_from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null;
+  /* Each started batch is configured on its own (setting configure_each_batch); false = once for its course. */
+  each_batch: boolean;
   configured:
     | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
         revision: number;
@@ -165,7 +167,7 @@ export interface LobbyBatch {
         milestones: { code: string; percentage: string; status: string; invoiced: boolean }[];
       })
     | null;
-  needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
+  needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'CONFIGURE' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
   suggestions: { id: string; name: string; code: string | null; category: string | null }[];
 }
 export interface Notification {
@@ -740,6 +742,7 @@ export interface Settings {
   payment_number_format: string;
   payment_modes: string[];
   payment_allow_overpayment: boolean;
+  configure_each_batch: boolean;
 }
 export interface JobRow {
   key: string;

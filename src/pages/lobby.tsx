@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { ChangeConfiguration, configuredText, Terms } from '../components/batch-configuration';
+import { ChangeConfiguration, configuredText, feeText, Terms } from '../components/batch-configuration';
 import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table } from '../components/table';
@@ -58,7 +58,7 @@ export function LobbyPage() {
       <Source none={counts.data !== null && counts.data.waiting + counts.data.configured === 0} />
       {counts.data?.waiting ? (
         <p className="hint" style={{ margin: '0 0 12px' }}>
-          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it. <b>Configure</b>: set the Annexure, fee and GST of the course. Each is done once per course, not for every batch.
+          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it; once per course. <b>Configure</b>: the Annexure, fee and engagement order of the batch. The fee is kept per course: for a course configured before, it is filled in.
         </p>
       ) : null}
       <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch, course or centre" />
@@ -183,7 +183,7 @@ function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'ch
   if (code === 'STUDENTS') return <span className="muted small">Comes by itself with the next answer.</span>;
   if (!code) return <Link className="btn ghost sm" to={`/batches/${b.id}`} aria-label={`Open: ${b.name}`}>Open</Link>;
   if (code === 'COURSE') return !can('batches.edit') ? others : b.external_course ? button('course', 'Confirm course') : link(`/batches/${b.id}/edit`, 'Choose course');
-  if (code === 'ANNEXURE' || code === 'FEE') return can('financial_config.configure') && can('financial_config.activate') ? button('annexure', 'Configure') : others;
+  if (code === 'ANNEXURE' || code === 'FEE' || code === 'CONFIGURE') return can('financial_config.configure') && can('financial_config.activate') ? button('annexure', 'Configure') : others;
   if (code === 'ANNEXURE_CHOICE') return can('batches.edit') ? button('choose', 'Choose Annexure') : others;
   if (code === 'MILESTONES') return can('annexure_config.view') && b.annexure_type_id ? link(`/config/annexures/${b.annexure_type_id}`, 'Payment terms') : others;
   if (code === 'VALUES') return can('batches.edit') ? link(`/batches/${b.id}/edit`, 'Complete') : others;
@@ -207,7 +207,11 @@ interface DialogProps {
   done: (message: string) => void;
 }
 
-/* ── The whole configuration of the course, for this and all its later batches ─────────────────────────────────────── */
+/*
+ * ── The configuration of a started batch ────────────────────────────────────────────────────────────────────────────────
+ * Its engagement order, and the Annexure and fee of its course: entered when the course has none in force on the start date, else
+ * shown as they are. Each batch is then configured on its own (OPEN_QUESTIONS Q-65), unless the setting says the course does it.
+ */
 function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const can = useCan();
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
@@ -221,24 +225,33 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
   const until = later ? dayBefore(later) : null;
+  /* The fee of the course in force on the start date of the batch, under the Annexure chosen: kept as it is. */
+  const start = b.start_date ?? from;
+  const inForce = (fees.data ?? []).find((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from <= start && (!f.effective_to || f.effective_to >= start));
   const save = async () => {
     /* First the order of this batch, while it is a draft: an approved batch says why it changed. */
     const entered = orNull(v.engagement_order);
     if (mayOrder && entered !== (b.engagement_order ?? null))
       await api.patch(`/batches/${b.id}`, { engagement_order: entered, ...(b.status === 'APPROVED' ? { reason: 'Engagement order entered when the course was configured' } : {}) });
-    const fee = feeBody(v);
-    const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
-    try {
-      done((await api.post(`/financial-configs/${draft.data.id}/activate`, {})).message);
-    } catch (e) {
-      /* A draft nobody asked for is not left behind. */
-      await api.del(`/financial-configs/${draft.data.id}`).catch(() => undefined);
-      throw e;
+    let message = 'Saved.';
+    if (!inForce) {
+      const fee = feeBody(v);
+      const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
+      try {
+        message = (await api.post(`/financial-configs/${draft.data.id}/activate`, {})).message;
+      } catch (e) {
+        /* A draft nobody asked for is not left behind. */
+        await api.del(`/financial-configs/${draft.data.id}`).catch(() => undefined);
+        throw e;
+      }
     }
+    /* This batch alone; the next batches of the course wait for their own. */
+    if (b.each_batch && b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
+    done(message);
   };
   return (
     <FormDialog
-      title={`Configure ${b.course_name}`}
+      title={`Configure ${b.each_batch ? (b.name ?? b.course_name) : b.course_name}`}
       form={form}
       size="full"
       saveLabel="Save and start"
@@ -249,7 +262,10 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
     >
       <div className="dialog-text">
         <p>
-          The Annexure decides when each invoice is due, the fee what it amounts to. They apply to {b.name} and to every later batch of {b.course_name}, which then starts without this step.
+          The Annexure decides when each invoice is due, the fee what it amounts to.{' '}
+          {b.each_batch
+            ? `Save and start configures ${b.name} alone. The fee is kept for ${b.course_name}: its next batches have it filled in, and each waits for its own Save and start.`
+            : `They apply to ${b.name} and to every later batch of ${b.course_name}, which then starts without this step.`}
         </p>
       </div>
       <h3>Batch</h3>
@@ -288,9 +304,25 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           hint={<Link to="/config/annexures">Add or change an Annexure</Link>}
         />
       </div>
-      <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} />
-      {/* The fee fields know only the fee: the engagement order beside them is not theirs. */}
-      <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} />
+      <Terms b={b} annexure={v.annexure_type_id} chosen={inForce ? (inForce.milestone_config_set_id ?? '') : v.milestone_config_set_id} />
+      {inForce ? (
+        <>
+          <h3>Fee</h3>
+          <Details
+            items={[
+              ['Fee of the course', feeText(inForce)],
+              ['In force', inForce.effective_to ? `${date(inForce.effective_from)} to ${date(inForce.effective_to)}` : `From ${date(inForce.effective_from)}`],
+              ['Bid reference', inForce.bid_reference ?? '–'],
+            ]}
+          />
+          <p className="hint">
+            Filled in from {b.course_name}: kept for every batch of it. <Link to="/config/financials">Course fees</Link> has its versions; a new one there applies from its own date.
+          </p>
+        </>
+      ) : (
+        /* The fee fields know only the fee: the engagement order beside them is not theirs. */
+        <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} />
+      )}
     </FormDialog>
   );
 }

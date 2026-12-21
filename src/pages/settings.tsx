@@ -400,6 +400,10 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
           <CheckField form={form} name="invoice_needs_verification" label="An invoice waits until the verifications of its milestone are approved" disabled={!may} hint="Off: Generate invoice is on as soon as the Annexure's own condition is met, such as its day. A placement milestone always needs its placement figures." />
           <CheckField form={form} name="verification_self_approval" label="Who submitted a verification may also approve it" disabled={!may} wide={false} />
         </div>
+        <h3>Started courses</h3>
+        <div className="form-grid">
+          <CheckField form={form} name="configure_each_batch" label="Each started batch is configured on its own" disabled={!may} hint="On: a batch started in IPP waits in Started Courses until someone presses Save and start for it; the Annexure and fee of its course are filled in. Off: once a course has a fee, its later batches start by themselves." />
+        </div>
         <h3>Invoices</h3>
         <div className="form-grid">
           <TextField form={form} name="invoice_number_format" label="Invoice number format" required disabled={!may} maxLength={60} hint="{FY} financial year, {YYYY} {YY} {MM} date, {SEQ:4} the counter with 4 digits. GST allows 16 characters in all, such as INV/2026-27/0001." />

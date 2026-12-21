@@ -17,7 +17,7 @@ const waiting = (over: object = {}) => ({
   id: 'b1', status: 'DRAFT', name: 'IPP batch 1', program_id: 'p1', program_name: 'Internship Program', course_id: 'c1', course_name: 'Web Development', annexure_type_id: null, annexure_name: null,
   batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01', end_date: '2027-03-31', external_code: 'IPP-B-0001', external_course: { id: 'x1', code: 'WEB', name: 'Web Development' }, centre_name: 'Sample Centre',
   district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [],
-  engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, ...over,
+  engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, each_batch: false, ...over,
 });
 const invoicer = person('Asha', 'batches.view', 'batches.edit', 'financial_config.view', 'financial_config.configure', 'financial_config.activate', 'annexure_config.view', 'masters.view', 'masters.create');
 const item = (sequence: number, name: string, percentage: string, date_method: string, date_value: string | null = null) => ({ sequence, code: `M${sequence}`, name, percentage, date_method, date_value });
@@ -161,6 +161,56 @@ describe('the courses that have started', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
     expect(await screen.findByText('Configuration activated.')).toBeInTheDocument();
     expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/04 dated 11/12/2026' }]);
+  });
+
+  it('are configured one by one: the fee of the course is shown as it is, and only this batch is configured', async () => {
+    const CONFIGURE = { code: 'CONFIGURE', text: 'Configure this batch: the Annexure and fee of its course are filled in' };
+    const fee = { id: 'f1', course_id: 'c1', annexure_type_id: 'a3', annexure_name: 'Annexure 3', version: 1, fee_per_student: '10000.00', fee_includes_gst: false, pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18.00', milestone_config_set_id: null, milestone_config_name: null, bid_reference: 'BID/TEST/1', effective_from: '2026-11-13', effective_to: null, status: 'ACTIVE' };
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': { data: [waiting({ each_batch: true, annexure_type_id: 'a3', needs: [CONFIGURE] })] },
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
+      'GET /financial-configs': { data: [fee] },
+      'GET /milestone-configs': { data: [terms] },
+      'POST /lobby/b1/configure': { message: 'IPP batch 1 is configured and has started its milestones.' },
+    });
+    show(<LobbyPage />);
+    expect(await screen.findByText(CONFIGURE.text)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Configure: IPP batch 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Configure IPP batch 1' })).toBeInTheDocument();
+    expect(dialog.getByText(/Save and start configures IPP batch 1 alone/)).toBeInTheDocument();
+    expect(await dialog.findByText('BID/TEST/1')).toBeInTheDocument();
+    expect(dialog.getByText('From 13/11/2026')).toBeInTheDocument();
+    expect(dialog.queryByLabelText(/^Course fee per student/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('IPP batch 1 is configured and has started its milestones.')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/financial-configs')).toHaveLength(0);
+    expect(sent(calls, 'POST', '/lobby/b1/configure')).toHaveLength(1);
+    expect(sent(calls, 'PATCH')).toHaveLength(0);
+  });
+
+  it('configure one batch alone also when its course gets its first fee', async () => {
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': { data: [waiting({ each_batch: true })] },
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
+      'GET /financial-configs': { data: [] },
+      'GET /milestone-configs': { data: [terms] },
+      'POST /financial-configs': { status: 201, data: { id: 'f1' } },
+      'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+      'POST /lobby/b1/configure': { message: 'IPP batch 1 is configured and has started its milestones.' },
+    });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
+    await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
+    await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
+    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('IPP batch 1 is configured and has started its milestones.')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/financial-configs', '/financial-configs/f1/activate', '/lobby/b1/configure']);
   });
 
   it('leave no draft behind when the fee cannot be put in force', async () => {
