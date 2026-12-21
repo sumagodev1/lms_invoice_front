@@ -16,7 +16,8 @@ import { person, refused, sent, serve, show } from './server';
 const waiting = (over: object = {}) => ({
   id: 'b1', status: 'DRAFT', name: 'IPP batch 1', program_id: 'p1', program_name: 'Internship Program', course_id: 'c1', course_name: 'Web Development', annexure_type_id: null, annexure_name: null,
   batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01', end_date: '2027-03-31', external_code: 'IPP-B-0001', external_course: { id: 'x1', code: 'WEB', name: 'Web Development' }, centre_name: 'Sample Centre',
-  district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [], ...over,
+  district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [],
+  engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, ...over,
 });
 const invoicer = person('Asha', 'batches.view', 'batches.edit', 'financial_config.view', 'financial_config.configure', 'financial_config.activate', 'annexure_config.view', 'masters.view', 'masters.create');
 const item = (sequence: number, name: string, percentage: string, date_method: string, date_value: string | null = null) => ({ sequence, code: `M${sequence}`, name, percentage, date_method, date_value });
@@ -80,7 +81,7 @@ describe('the courses that have started', () => {
     const other = { ...terms, id: 's2', name: 'Two halves', version: 1, items: [item(1, 'First half', '50.00', 'START_DATE'), item(2, 'Second half', '50.00', 'END_DATE')] };
     const calls = serve({
       'GET /auth/me': { data: invoicer },
-      'GET /lobby': { data: [waiting({ engagement_order: null, client_engagement_order: 'TEST/WO/01 dated 01/12/2026' })] },
+      'GET /lobby': { data: [waiting({ engagement_order: null, client_engagement_order: 'TEST/WO/01 dated 01/12/2026', suggested_engagement_order: 'TEST/WO/01 dated 01/12/2026', suggested_from: 'CLIENT' })] },
       'GET /lobby/count': { data: { waiting: 1, configured: 0 } },
       'GET /courses/c1': { data: { id: 'c1', program_id: 'p1' } },
       'PATCH /batches/b1': { message: 'Batch updated' },
@@ -121,6 +122,45 @@ describe('the courses that have started', () => {
       effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: 'As agreed',
     });
     expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/02 dated 05/12/2026' }]);
+  });
+
+  it('need an engagement order: filled in from the last batch when the client has none, and never left empty', async () => {
+    let row = waiting({ engagement_order: null, suggested_engagement_order: 'TEST/WO/03 dated 10/12/2026', suggested_from: 'LAST_BATCH' });
+    const calls = serve({
+      'GET /auth/me': { data: invoicer },
+      'GET /lobby': () => ({ data: [row] }),
+      'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
+      'GET /financial-configs': { data: [] },
+      'GET /milestone-configs': { data: [terms] },
+      'PATCH /batches/b1': { message: 'Batch updated' },
+      'POST /financial-configs': { status: 201, data: { id: 'f1' } },
+      'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+    });
+    const { unmount } = show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    let dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText(/^Engagement Order/)).toHaveValue('TEST/WO/03 dated 10/12/2026');
+    expect(dialog.getByText(/Filled in from the last batch configured/)).toBeInTheDocument();
+    unmount();
+    /* Nothing entered anywhere yet: it is asked for, and the course is not configured without it. */
+    row = waiting({ engagement_order: null });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    dialog = within(screen.getByRole('dialog'));
+    const order = dialog.getByLabelText(/^Engagement Order/);
+    expect(order).toHaveValue('');
+    expect(order).toHaveAttribute('aria-required', 'true');
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
+    await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
+    await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
+    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await dialog.findByText('Enter the engagement order: it is printed on the invoices of this batch')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/financial-configs')).toHaveLength(0);
+    await userEvent.type(order, 'TEST/WO/04 dated 11/12/2026');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
+    expect(await screen.findByText('Configuration activated.')).toBeInTheDocument();
+    expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/04 dated 11/12/2026' }]);
   });
 
   it('leave no draft behind when the fee cannot be put in force', async () => {

@@ -193,6 +193,14 @@ function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'ch
 
 const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
+/* Where the engagement order filled in comes from. */
+const ORDER_FROM = {
+  CLIENT: 'Printed on the invoices of this batch. Filled in from the client; later batches print the one of the client.',
+  LAST_BATCH: 'Printed on the invoices of this batch. Filled in from the last batch configured: change it if this batch has another order.',
+  OTHER_CLIENT: 'Printed on the invoices of this batch. Filled in from a client: change it if this batch has another order.',
+  NONE: 'Printed on the invoices of this batch. Enter it once: the next batches are filled in with it. It can also be kept on the client (Settings, Clients).',
+} as const;
+
 interface DialogProps {
   b: LobbyBatch;
   onClose: () => void;
@@ -204,8 +212,8 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const can = useCan();
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
   const course = b.course_id ?? '';
-  /* The batch's own engagement order, else the one of its client, to keep or change. */
-  const order = b.engagement_order ?? b.client_engagement_order ?? '';
+  /* The batch's own engagement order, else the client's, else the last one entered: to keep or change. */
+  const order = b.engagement_order ?? b.suggested_engagement_order ?? '';
   const mayOrder = can('batches.edit');
   const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from, engagement_order: order });
   const v = form.values;
@@ -229,7 +237,16 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
     }
   };
   return (
-    <FormDialog title={`Configure ${b.course_name}`} form={form} size="full" saveLabel="Save and start" onClose={onClose} save={save}>
+    <FormDialog
+      title={`Configure ${b.course_name}`}
+      form={form}
+      size="full"
+      saveLabel="Save and start"
+      onClose={onClose}
+      save={save}
+      /* Compulsory: every invoice of the batch prints it. */
+      check={(x): Record<string, string> => (mayOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {})}
+    >
       <div className="dialog-text">
         <p>
           The Annexure decides when each invoice is due, the fee what it amounts to. They apply to {b.name} and to every later batch of {b.course_name}, which then starts without this step.
@@ -253,14 +270,9 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           label="Engagement Order"
           wide
           maxLength={200}
+          required={mayOrder}
           disabled={!mayOrder}
-          hint={
-            mayOrder
-              ? b.client_engagement_order
-                ? 'Printed on the invoices of this batch. Filled in from the client; later batches print the one of the client.'
-                : 'Printed on the invoices of this batch. Enter it once on the client (Settings, Clients) to have it filled in here.'
-              : 'Who may edit batches can change it.'
-          }
+          hint={!mayOrder ? 'Who may edit batches can change it.' : b.engagement_order ? 'Printed on the invoices of this batch.' : ORDER_FROM[b.suggested_from ?? 'NONE']}
         />
       </div>
       <h3>Annexure</h3>

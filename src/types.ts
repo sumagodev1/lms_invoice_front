@@ -153,6 +153,9 @@ export interface LobbyBatch {
   /* Its own engagement order, and the client's that is printed without it. */
   engagement_order: string | null;
   client_engagement_order: string | null;
+  /* What Configure fills in when the batch has none, and from where. */
+  suggested_engagement_order: string | null;
+  suggested_from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null;
   configured:
     | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
         revision: number;
