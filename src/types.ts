@@ -280,6 +280,7 @@ interface BatchBase {
   annexure_name: string | null;
   client_po_number: string | null;
   client_po_line_item: string | null;
+  client_po_date: string | null;
   client_id: string | null;
   client_name: string | null;
   status: 'DRAFT' | 'APPROVED' | 'CANCELLED';
@@ -482,6 +483,8 @@ export interface Invoice {
 }
 /* What a tax invoice says, as it was issued. */
 export interface InvoiceContent {
+  /* 2: the layout of the client's sample of 2026-12-21; missing on invoices issued before, shown as they were printed. */
+  format?: 2;
   title: string;
   invoice_number: string;
   invoice_date: string;
@@ -491,16 +494,26 @@ export interface InvoiceContent {
     name: string; address: string; state: string; gstin: string | null; pan: string | null; bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null; bank_ifsc: string | null;
     bank_branch: string | null; signatory_name: string | null; signatory_designation: string | null;
   };
-  buyer: { name: string; billing_address: string; state: string; state_code: string; country: string; gstin: string | null; buyer_name: string | null; vendor_code: string | null };
-  po: { number: string; line_item: string | null } | null;
+  buyer: { name: string; billing_address: string; state: string; state_code: string; country: string; gstin: string | null; buyer_name: string | null; vendor_code: string | null; engagement_order?: string | null };
+  po: { number: string; line_item: string | null; date?: string | null } | null;
   financial: { tax_treatment: string };
-  line: { description: string; quantity: number; unit_price: string; pricing_method: string; billing_units: string | null; percentage: string };
+  line: {
+    description: string; quantity: number; unit_price: string; pricing_method: string; billing_units: string | null; percentage: string;
+    /* Format 2. */
+    unit_price_excl?: string; unit_price_incl?: string; batch_value?: string;
+  };
   tax: { supply_type: string; cgst_rate: string; sgst_rate: string; igst_rate: string; taxable: string; cgst: string; sgst: string; igst: string; gst: string; total: string };
   amount_in_words: string;
   rate_note: string | null;
   terms_and_conditions: string | null;
   footer_text: string | null;
   replaces: { id: string; invoice_number: string } | null;
+  /* Format 2. */
+  programme?: string;
+  basis?: string | null;
+  documents?: string[];
+  declaration?: string | null;
+  course?: { name: string };
 }
 export interface InvoiceMail {
   id: string;
@@ -699,6 +712,7 @@ export interface Client {
   gstin: string | null;
   buyer_name: string | null;
   vendor_code: string | null;
+  engagement_order: string | null;
   is_default: boolean;
   is_active: boolean;
 }
@@ -713,6 +727,9 @@ export interface Settings {
   invoice_sac_code: string | null;
   invoice_terms: string | null;
   invoice_footer: string | null;
+  invoice_programme: string;
+  invoice_basis: string | null;
+  invoice_declaration: string | null;
   payment_number_format: string;
   payment_modes: string[];
   payment_allow_overpayment: boolean;

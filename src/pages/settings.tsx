@@ -242,7 +242,7 @@ function LogoDialog({ c, onClose, onDone, reload }: { c: CompanyProfile; onClose
 }
 
 /* ── Clients: Bill To (PRD §10.3) ──────────────────────────────────────────────────────────────────────────────────── */
-const CLIENT = { name: '', billing_address: '', state: '', state_code: '', country: 'India', gstin: '', buyer_name: '', vendor_code: '', is_active: true };
+const CLIENT = { name: '', billing_address: '', state: '', state_code: '', country: 'India', gstin: '', buyer_name: '', vendor_code: '', engagement_order: '', is_active: true };
 function Clients() {
   const can = useCan();
   const toast = useToast();
@@ -315,6 +315,7 @@ function ClientDialog({ row, onClose, onDone }: { row: Client | null; onClose: (
         <Place form={form} gst="GST number" />
         <TextField form={form} name="buyer_name" label="Buyer name" maxLength={200} hint="Printed only when it is filled in." />
         <TextField form={form} name="vendor_code" label="Vendor code" maxLength={60} />
+        <TextField form={form} name="engagement_order" label="Engagement order" wide maxLength={200} hint="The client's order that engages you, printed on its invoices as it is written here, such as WO/2026-27/01 dated 01/12/2026." />
         <CheckField form={form} name="is_active" label="Active" />
       </div>
     </FormDialog>
@@ -339,6 +340,8 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
     invoice_sac_code: x.invoice_sac_code ?? '',
     invoice_terms: x.invoice_terms ?? '',
     invoice_footer: x.invoice_footer ?? '',
+    invoice_basis: x.invoice_basis ?? '',
+    invoice_declaration: x.invoice_declaration ?? '',
     payment_modes: x.payment_modes.join('\n'),
   });
   const form = useForm(toForm(s));
@@ -355,6 +358,8 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
         invoice_sac_code: orNull(v.invoice_sac_code),
         invoice_terms: orNull(v.invoice_terms),
         invoice_footer: orNull(v.invoice_footer),
+        invoice_basis: orNull(v.invoice_basis),
+        invoice_declaration: orNull(v.invoice_declaration),
         payment_modes: v.payment_modes.split(/[\n,]/).map((m) => m.trim().toUpperCase().replace(/\s+/g, '_')).filter(Boolean),
       };
       /* Only what changed, so two people changing different rules do not undo each other. */
@@ -401,7 +406,10 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
           <TextField form={form} name="invoice_sac_code" label="SAC code" inputMode="numeric" disabled={!may} maxLength={6} hint="The accounting code for services, printed on tax invoices. Ask your accountant. A course can have its own." />
           <TextField form={form} name="payment_terms_days" label="Payment due after (days)" inputMode="numeric" required disabled={!may} hint="Unless the milestone says otherwise." />
           <TextField form={form} name="invoice_terms" label="Terms and conditions on invoices" wide rows={5} disabled={!may} maxLength={6000} />
-          <TextField form={form} name="invoice_footer" label="Footer on invoices" wide disabled={!may} maxLength={500} />
+          <TextField form={form} name="invoice_programme" label="Programme on invoices" wide required disabled={!may} maxLength={300} hint="Beside Programme at the top. {COURSE} {ANNEXURE} {DURATION} {PROGRAM} {BATCH} {CENTRE}. A part between dashes whose value is not known is left out." />
+          <TextField form={form} name="invoice_basis" label="Basis under the amounts" wide rows={3} disabled={!may} maxLength={1000} hint="{PERCENTAGE} {BATCH} {QUANTITY} {RATE} {RATE_WITH_GST} {UNIT} {MILESTONE} {ANNEXURE} {COURSE} {PROGRAM}. Left out when empty." />
+          <TextField form={form} name="invoice_declaration" label="Declaration on invoices" wide rows={2} disabled={!may} maxLength={1000} hint="Left out when empty." />
+          <TextField form={form} name="invoice_footer" label="Footer on invoices" wide disabled={!may} maxLength={500} hint="At the foot of each page. When empty, the address of the company." />
         </div>
         <h3>Payments</h3>
         <div className="form-grid">

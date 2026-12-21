@@ -274,6 +274,9 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl tbody tr:hover td { background: var(--row-hover); }
+/* A full grid: a line under every row and between every column; the frame is the wrap's border. */
+.tbl td { border-bottom-color: var(--border); }
+.tbl th:not(:last-child), .tbl td:not(:last-child) { border-right: 1px solid var(--border); }
 .tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tbl-wrap.pin td:first-child { min-width: 150px; }
 .tbl .tick { text-align: center; }
@@ -482,3 +485,32 @@ pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
   .topbar, .sidebar, .filters, .head-actions, .pager, .toasts { display: none !important; }
   main { padding: 0; }
 }
+
+/* The tax invoice in the layout of the client's sample of 2026-12-21, measured in points as its PDF (A4, margins 56.7 pt). */
+.sheet.v2 { display: flex; flex-direction: column; min-height: calc(var(--pt) * 842); padding: calc(var(--pt) * 22.5) calc(var(--pt) * 56.7) calc(var(--pt) * 22.5); font: calc(var(--pt) * 8.8)/1.3 'Noto Sans', 'Segoe UI', Arial, sans-serif; }
+.sheet.v2 .banner { display: flex; align-items: flex-end; justify-content: center; min-height: calc(var(--pt) * 51); padding-bottom: calc(var(--pt) * 4); border-bottom: calc(var(--pt) * 1) solid #c00000; }
+.sheet.v2 .banner-logo { display: block; max-width: calc(var(--pt) * 450); max-height: calc(var(--pt) * 51); }
+.sheet.v2 .banner-name { margin: 0; font-size: calc(var(--pt) * 14); font-weight: 700; text-align: center; }
+.sheet.v2 h2 { margin: calc(var(--pt) * 22) 0 calc(var(--pt) * 8); font-size: calc(var(--pt) * 14); }
+.sheet.v2 table.grid { width: 100%; margin: 0 0 calc(var(--pt) * 14); border: 0; border-collapse: collapse; table-layout: fixed; }
+.sheet.v2 .grid th, .sheet.v2 .grid td { height: auto; padding: calc(var(--pt) * 1.8) calc(var(--pt) * 5.4); border: calc(var(--pt) * 0.5) solid #000; font-size: calc(var(--pt) * 8.8); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.sheet.v2 .grid th { width: auto; font-weight: 700; }
+.sheet.v2 .refs-table th, .sheet.v2 .bank-table tbody th, .sheet.v2 .amounts tfoot tr.strong > * { background: #eef2f9; }
+.sheet.v2 .grid thead th { background: #d9e2f3; }
+.sheet.v2 .grid b { display: block; }
+.sheet.v2 .amounts thead th { font-size: calc(var(--pt) * 7.9); overflow-wrap: normal; hyphens: none; }
+.sheet.v2 .amounts .amt-head, .sheet.v2 .amounts .amt { text-align: right; }
+.sheet.v2 .amounts tbody td { height: auto; }
+.sheet.v2 .amounts tfoot td { border-top: calc(var(--pt) * 0.5) solid #000; font-weight: 400; }
+.sheet.v2 .amounts tfoot th { text-align: right; font-weight: 400; }
+.sheet.v2 .amounts tfoot tr.strong > * { font-weight: 700; }
+.sheet.v2 .amounts { margin-bottom: 0; }
+.sheet.v2 .words { margin: calc(var(--pt) * 5) 0 calc(var(--pt) * 3); }
+.sheet.v2 .small { margin: 0 0 calc(var(--pt) * 3); font-size: calc(var(--pt) * 7.9); }
+.sheet.v2 .small.pre { white-space: pre-line; }
+.sheet.v2 .bank-table { margin: calc(var(--pt) * 6) 0 calc(var(--pt) * 16); }
+.sheet.v2 .sign { margin-top: calc(var(--pt) * 3); text-align: right; }
+.sheet.v2 .sign p { margin: 0; }
+.sheet.v2 .sign .signatory { margin-top: calc(var(--pt) * 18); }
+.sheet.v2 .sign .signatory .line { font-size: calc(var(--pt) * 7.9); }
+.sheet.v2 .page-foot { margin-top: auto; padding-top: calc(var(--pt) * 20); color: #555; font-size: calc(var(--pt) * 7); text-align: center; }

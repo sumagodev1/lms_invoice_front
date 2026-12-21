@@ -334,6 +334,37 @@ describe('the invoice on its page', () => {
     expect(sheet.queryByText('Maharashtra', { exact: true })).toBeInTheDocument();
   });
 
+  it('is laid out as the client\'s sample when it was issued in that format, in ruled tables', () => {
+    const c: InvoiceContent = {
+      ...content,
+      format: 2,
+      buyer: { ...content.buyer, buyer_name: 'The Registrar', engagement_order: 'TEST/WO/01 dated 01/12/2026' },
+      po: { number: 'PO-77', line_item: '10', date: '2026-12-02' },
+      line: { ...content.line, unit_price_excl: '10000.00', unit_price_incl: '11800.00', batch_value: '280000.00' },
+      amount_in_words: 'Rupees One Lakh Sixty Five Thousand Two Hundred Only',
+      programme: 'Web Development (Annexure 1) – 3 months',
+      basis: 'Basis: 50% of the total programme value of Batch B-1.',
+      documents: ['Attendance sheet', 'List of candidates'],
+      declaration: 'Test declaration.',
+    };
+    render(<InvoiceSheet id="i1" c={c} />);
+    const sheet = within(screen.getByRole('region', { name: 'The tax invoice' }));
+    const refs = within(sheet.getByRole('table', { name: 'The invoice and its orders' }));
+    for (const [k, v] of [['Invoice No.', 'INV/26-27/0001'], ['Invoice Date', '10/01/2027'], ['Engagement Order', 'TEST/WO/01 dated 01/12/2026'], ['Batch-wise Order', 'PO-77 dated 02/12/2026'], ['Programme', 'Web Development (Annexure 1) – 3 months'], ['Place of Supply', 'Maharashtra']])
+      expect(refs.getByRole('rowheader', { name: k }).nextElementSibling, k).toHaveTextContent(v!);
+    const parties = within(sheet.getByRole('table', { name: 'Supplier and recipient' }));
+    for (const text of ['Test Vendor Pvt Ltd', 'GSTIN: 27AAAAA0000A1Z5', 'PAN: AAAAA0000A', 'The Registrar', 'Test Client', 'GSTIN: 27BBBBB1111B1Z5', 'Vendor Code: V-1']) expect(parties.getByText(text), text).toBeInTheDocument();
+    const amounts = within(sheet.getByRole('table', { name: 'What is invoiced' }));
+    for (const text of ['Candidates', 'Rate per Candidate (excl. GST)', 'Amount Claimed – 50% (excl. GST)', '2,80,000.00', 'CGST @ 9%', 'SGST @ 9%', 'Total Invoice Value (incl. GST)', '1,65,200.00']) expect(amounts.getByText(text), text).toBeInTheDocument();
+    expect(amounts.getByRole('rowheader', { name: 'Total Taxable Value' }).nextElementSibling).toHaveTextContent('1,40,000.00');
+    for (const text of ['Rupees One Lakh Sixty Five Thousand Two Hundred Only', 'Basis: 50% of the total programme value of Batch B-1.', 'Attendance sheet, List of candidates.', 'Test declaration.', 'Authorised Signatory (Signature & Seal)']) expect(sheet.getByText(text), text).toBeInTheDocument();
+    expect(within(sheet.getByRole('table', { name: 'Bank details for payment' })).getByRole('rowheader', { name: 'IFSC' }).nextElementSibling).toHaveTextContent('TEST0000001');
+    /* No logo: the name of the company across the top, and its address at the foot. */
+    expect(sheet.getAllByText('Test Vendor Pvt Ltd')[0]).toHaveClass('banner-name');
+    expect(sheet.getAllByText('1 Test Road, Pune, Maharashtra').map((e) => e.className)).toEqual(['line', 'page-foot']);
+    expect(sheet.queryByText('BILL TO:')).not.toBeInTheDocument();
+  });
+
   it('has the logo it was issued with, and addresses broken as the PDF breaks them', async () => {
     const calls = serve({ 'GET /auth/me': { data: person('Asha') } });
     show(<InvoiceSheet id="i1" c={{ ...content, seller: { ...content.seller, logo_document_id: 'd1', address: 'The Example, Fourth Floor, Behind Sample Petrol Pump, Sample Nagar, Nashik, Maharashtra 422000' }, buyer: { ...content.buyer, billing_address: '2 Test Street,\nMumbai 400001' } }} />);

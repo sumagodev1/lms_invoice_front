@@ -345,6 +345,7 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
             ['Client (Bill To)', b.client_name ?? 'The default client'],
             ['Client PO number', b.client_po_number],
             ['Client PO line item', b.client_po_line_item],
+            ['Client PO date', b.client_po_date ? date(b.client_po_date) : null],
             ['Source', b.source === 'API' ? `API (${b.external_code ?? `id ${b.external_id}`})` : 'Entered by hand'],
             b.external_started_at ? ['Started in the other system', dateTime(b.external_started_at)] : null,
             b.external_ended_at ? ['Ended in the other system', dateTime(b.external_ended_at)] : null,
@@ -534,6 +535,7 @@ const EMPTY = {
   centre_id: '',
   client_po_number: '',
   client_po_line_item: '',
+  client_po_date: '',
   client_id: '',
   remarks: '',
   reason: '',
@@ -614,6 +616,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
       centre_id: v.centre_id || null,
       client_po_number: orNull(v.client_po_number),
       client_po_line_item: orNull(v.client_po_line_item),
+      client_po_date: v.client_po_date || null,
       client_id: v.client_id || null,
       remarks: orNull(v.remarks),
     };
@@ -660,6 +663,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <TextField form={form} name="end_date" label="End date" type="date" required hint={batch?.end_from ? (batch.external_ended_at ? `The batch ended in ${batch.end_from}.` : `The planned day. When the batch ends in ${batch.end_from}, the real one comes here by itself.`) : undefined} />
           <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
           <TextField form={form} name="client_po_line_item" label="Client PO line item" maxLength={20} />
+          <TextField form={form} name="client_po_date" label="Client PO date" type="date" hint="Printed with the order number: 6500000000 dated 02/12/2026." />
           <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />
           <TextField form={form} name="remarks" label="Remarks" wide rows={3} maxLength={2000} />
           {approved ? <TextField form={form} name="reason" label="Reason for the change" wide rows={2} required maxLength={1000} /> : null}
