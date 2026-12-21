@@ -150,6 +150,9 @@ export interface LobbyBatch {
   external_ended_at: string | null;
   state: 'WAITING' | 'CONFIGURED';
   waiting_from: string | null;
+  /* Its own engagement order, and the client's that is printed without it. */
+  engagement_order: string | null;
+  client_engagement_order: string | null;
   configured:
     | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
         revision: number;
@@ -281,6 +284,7 @@ interface BatchBase {
   client_po_number: string | null;
   client_po_line_item: string | null;
   client_po_date: string | null;
+  engagement_order: string | null;
   client_id: string | null;
   client_name: string | null;
   status: 'DRAFT' | 'APPROVED' | 'CANCELLED';

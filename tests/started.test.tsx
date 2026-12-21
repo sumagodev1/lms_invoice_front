@@ -80,9 +80,10 @@ describe('the courses that have started', () => {
     const other = { ...terms, id: 's2', name: 'Two halves', version: 1, items: [item(1, 'First half', '50.00', 'START_DATE'), item(2, 'Second half', '50.00', 'END_DATE')] };
     const calls = serve({
       'GET /auth/me': { data: invoicer },
-      'GET /lobby': { data: [waiting()] },
+      'GET /lobby': { data: [waiting({ engagement_order: null, client_engagement_order: 'TEST/WO/01 dated 01/12/2026' })] },
       'GET /lobby/count': { data: { waiting: 1, configured: 0 } },
       'GET /courses/c1': { data: { id: 'c1', program_id: 'p1' } },
+      'PATCH /batches/b1': { message: 'Batch updated' },
       'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
       'GET /financial-configs': { data: [] },
       'GET /milestone-configs': { data: [{ ...terms, name: 'Usual', version: 1 }, other, { ...other, id: 's3', name: 'Not ready', status: 'DRAFT' }] },
@@ -95,6 +96,11 @@ describe('the courses that have started', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
     const dialog = within(screen.getByRole('dialog'));
     for (const fact of ['Internship Program', 'Sample Centre', '01/01/2027 to 31/03/2027', '28']) expect(dialog.getByText(fact)).toBeInTheDocument();
+    /* The engagement order of the client, filled in, to keep or change for this batch. */
+    const order = dialog.getByLabelText(/^Engagement Order/);
+    expect(order).toHaveValue('TEST/WO/01 dated 01/12/2026');
+    await userEvent.clear(order);
+    await userEvent.type(order, 'TEST/WO/02 dated 05/12/2026');
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
     expect(await dialog.findByText('Fifteenth day')).toBeInTheDocument();
@@ -114,6 +120,7 @@ describe('the courses that have started', () => {
       course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '2000', pricing_method: 'PER_MONTH', billing_units: '3', tax_treatment: 'EXEMPT', gst_rate: '0', fee_includes_gst: false, milestone_config_set_id: 's2',
       effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: 'As agreed',
     });
+    expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/02 dated 05/12/2026' }]);
   });
 
   it('leave no draft behind when the fee cannot be put in force', async () => {

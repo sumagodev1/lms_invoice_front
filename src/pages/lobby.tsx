@@ -201,15 +201,23 @@ interface DialogProps {
 
 /* ── The whole configuration of the course, for this and all its later batches ─────────────────────────────────────── */
 function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
+  const can = useCan();
   const annexures = useLoad<AnnexureType[]>('/annexure-types');
   const course = b.course_id ?? '';
-  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from });
+  /* The batch's own engagement order, else the one of its client, to keep or change. */
+  const order = b.engagement_order ?? b.client_engagement_order ?? '';
+  const mayOrder = can('batches.edit');
+  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from, engagement_order: order });
   const v = form.values;
   /* A fee of the same Annexure that starts later stays as it is: this one ends the day before. */
   const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
   const until = later ? dayBefore(later) : null;
   const save = async () => {
+    /* First the order of this batch, while it is a draft: an approved batch says why it changed. */
+    const entered = orNull(v.engagement_order);
+    if (mayOrder && entered !== (b.engagement_order ?? null))
+      await api.patch(`/batches/${b.id}`, { engagement_order: entered, ...(b.status === 'APPROVED' ? { reason: 'Engagement order entered when the course was configured' } : {}) });
     const fee = feeBody(v);
     const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
     try {
@@ -238,6 +246,23 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           ['Students', count(b.approved_quantity ?? b.batch_quantity)],
         ]}
       />
+      <div className="form-grid" style={{ marginTop: 14 }}>
+        <TextField
+          form={form}
+          name="engagement_order"
+          label="Engagement Order"
+          wide
+          maxLength={200}
+          disabled={!mayOrder}
+          hint={
+            mayOrder
+              ? b.client_engagement_order
+                ? 'Printed on the invoices of this batch. Filled in from the client; later batches print the one of the client.'
+                : 'Printed on the invoices of this batch. Enter it once on the client (Settings, Clients) to have it filled in here.'
+              : 'Who may edit batches can change it.'
+          }
+        />
+      </div>
       <h3>Annexure</h3>
       <div className="form-grid">
         <SelectField
@@ -252,7 +277,8 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
         />
       </div>
       <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} />
-      <FeeFields form={form} course={course} annexure={v.annexure_type_id} active until={until} />
+      {/* The fee fields know only the fee: the engagement order beside them is not theirs. */}
+      <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} />
     </FormDialog>
   );
 }
