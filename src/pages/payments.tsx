@@ -60,7 +60,7 @@ function PaymentFields({ form, open }: { form: Form<typeof EMPTY>; open: string 
               ? `Partial payment: ${inr(fromPaise(left))} stays outstanding.`
               : left === 0n
                 ? 'Full payment: nothing stays outstanding.'
-                : `${inr(fromPaise(-left))} more than what is outstanding.${settings.data && !settings.data.payment_allow_overpayment ? ' The settings do not allow this.' : ''}`}
+                : `${inr(fromPaise(-left))} more than what is outstanding: this cannot be saved.`}
           </Notice>
         </div>
       ) : null}

@@ -27,7 +27,7 @@ describe('the centres', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add centre' }));
     await userEvent.type(screen.getByLabelText(/^Centre name/), 'Satara');
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent(calls, 'POST')[0]?.body).toEqual({ name: 'Satara', code: null, district_name: null, is_active: true }));
+    await waitFor(() => expect(sent(calls, 'POST')[0]?.body).toEqual({ name: 'Satara', code: null, is_active: true }));
   });
 
   it('is not offered as a filter while there is none', async () => {
@@ -76,14 +76,14 @@ describe('the centre and the end of a batch', () => {
     expect(order).toHaveAttribute('aria-required', 'true');
     expect(screen.getByText(/Filled in from the last batch that has one/)).toBeInTheDocument();
     await userEvent.clear(order);
-    await userEvent.type(screen.getByLabelText(/^Remarks/), 'Checked');
+    await userEvent.type(screen.getByLabelText(/^Client PO number/), 'TEST/PO/9');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Enter the engagement order: it is printed on the invoices of this batch')).toBeInTheDocument();
     expect(sent(calls, 'PATCH')).toHaveLength(0);
     await userEvent.type(order, 'TEST/WO/04 dated 11/12/2026');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved', { selector: 'p' })).toBeInTheDocument();
-    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ engagement_order: 'TEST/WO/04 dated 11/12/2026', remarks: 'Checked' });
+    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ engagement_order: 'TEST/WO/04 dated 11/12/2026', client_po_number: 'TEST/PO/9' });
   });
 });
 

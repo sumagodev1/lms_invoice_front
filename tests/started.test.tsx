@@ -17,11 +17,13 @@ const waiting = (over: object = {}) => ({
   id: 'b1', status: 'DRAFT', name: 'IPP batch 1', program_id: 'p1', program_name: 'Internship Program', course_id: 'c1', course_name: 'Web Development', annexure_type_id: null, annexure_name: null,
   batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01', end_date: '2027-03-31', external_code: 'IPP-B-0001', external_course: { id: 'x1', code: 'WEB', name: 'Web Development' }, centre_name: 'Sample Centre',
   district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [],
-  engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, each_batch: false, ...over,
+  engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, ...over,
 });
 const invoicer = person('Asha', 'batches.view', 'batches.edit', 'financial_config.view', 'financial_config.configure', 'financial_config.activate', 'annexure_config.view', 'masters.view', 'masters.create');
 const item = (sequence: number, name: string, percentage: string, date_method: string, date_value: string | null = null) => ({ sequence, code: `M${sequence}`, name, percentage, date_method, date_value });
 const terms = { id: 's1', annexure_type_id: 'a3', annexure_name: 'Annexure 3', program_id: null, course_id: null, effective_from: '2026-11-13', effective_to: null, status: 'ACTIVE', items: [item(1, 'First day', '50.00', 'START_DATE'), item(2, 'Fifteenth day', '40.00', 'DAYS_FROM_START', '14.00'), item(3, 'Placement', '10.00', 'DAYS_FROM_END', '90.00')] };
+
+const STARTED = 'IPP batch 1 is configured and has started its milestones.';
 
 describe('the courses that have started', () => {
   it('say what is missing, and are configured in one step that starts them', async () => {
@@ -33,9 +35,10 @@ describe('the courses that have started', () => {
       'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }, { id: 'a9', name: 'Old one', is_active: false }] },
       'GET /milestone-configs': { data: [terms] },
       'POST /financial-configs': { status: 201, data: { id: 'f1' } },
-      'POST /financial-configs/f1/activate': () => {
-        rows = [];
-        return { message: 'Configuration activated. 2 waiting batches started their milestones.' };
+      'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+      'POST /lobby/b1/configure': () => {
+        rows = rows.slice(1);
+        return { message: STARTED };
       },
     });
     show(<LobbyPage />);
@@ -53,13 +56,14 @@ describe('the courses that have started', () => {
     await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
     await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
-    expect(await screen.findByText('Configuration activated. 2 waiting batches started their milestones.')).toBeInTheDocument();
+    expect(await screen.findByText(STARTED)).toBeInTheDocument();
+    /* The other batch of the course waits for its own. */
+    expect(await screen.findByRole('tab', { name: 'To configure (1)' })).toBeInTheDocument();
     expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toEqual({
       course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '10000', pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18', fee_includes_gst: false, milestone_config_set_id: null,
-      effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: null,
+      effective_from: '2026-12-20', effective_to: null,
     });
-    expect(await screen.findByText(/^No course has started yet/)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'To configure (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configure: IPP batch 2' })).toBeInTheDocument();
   });
 
   it('say why none is here: not taken over yet, asked only from a day on, a failed call, or nothing connected', async () => {
@@ -77,7 +81,7 @@ describe('the courses that have started', () => {
     await look([], /^No other system is connected/);
   });
 
-  it('are configured with the full form: the batch, the pricing, the dates, other payment terms and notes', async () => {
+  it('are configured with the full form: the batch, the pricing, the dates, other payment terms', async () => {
     const other = { ...terms, id: 's2', name: 'Two halves', version: 1, items: [item(1, 'First half', '50.00', 'START_DATE'), item(2, 'Second half', '50.00', 'END_DATE')] };
     const calls = serve({
       'GET /auth/me': { data: invoicer },
@@ -90,6 +94,7 @@ describe('the courses that have started', () => {
       'GET /milestone-configs': { data: [{ ...terms, name: 'Usual', version: 1 }, other, { ...other, id: 's3', name: 'Not ready', status: 'DRAFT' }] },
       'POST /financial-configs': { status: 201, data: { id: 'f1' } },
       'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+      'POST /lobby/b1/configure': { message: STARTED },
     });
     show(<LobbyPage />);
     /* What the two next steps are is said on the page. */
@@ -114,12 +119,13 @@ describe('the courses that have started', () => {
     await userEvent.selectOptions(dialog.getByLabelText(/^Milestone configuration/), 's2');
     expect(await dialog.findByText('Second half')).toBeInTheDocument();
     expect(dialog.queryByText('Fifteenth day')).not.toBeInTheDocument();
-    await userEvent.type(dialog.getByLabelText(/^Notes/), 'As agreed');
+    /* Nobody asked for these. */
+    for (const gone of [/^Notes/, /^Bid reference/]) expect(dialog.queryByLabelText(gone)).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
-    expect(await screen.findByText('Configuration activated.')).toBeInTheDocument();
+    expect(await screen.findByText(STARTED)).toBeInTheDocument();
     expect(sent(calls, 'POST', '/financial-configs')[0]!.body).toEqual({
       course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '2000', pricing_method: 'PER_MONTH', billing_units: '3', tax_treatment: 'EXEMPT', gst_rate: '0', fee_includes_gst: false, milestone_config_set_id: 's2',
-      effective_from: '2026-12-20', effective_to: null, bid_reference: null, notes: 'As agreed',
+      effective_from: '2026-12-20', effective_to: null,
     });
     expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/02 dated 05/12/2026' }]);
   });
@@ -135,6 +141,7 @@ describe('the courses that have started', () => {
       'PATCH /batches/b1': { message: 'Batch updated' },
       'POST /financial-configs': { status: 201, data: { id: 'f1' } },
       'POST /financial-configs/f1/activate': { message: 'Configuration activated.' },
+      'POST /lobby/b1/configure': { message: STARTED },
     });
     const { unmount } = show(<LobbyPage />);
     await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
@@ -159,7 +166,7 @@ describe('the courses that have started', () => {
     expect(sent(calls, 'POST', '/financial-configs')).toHaveLength(0);
     await userEvent.type(order, 'TEST/WO/04 dated 11/12/2026');
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
-    expect(await screen.findByText('Configuration activated.')).toBeInTheDocument();
+    expect(await screen.findByText(STARTED)).toBeInTheDocument();
     expect(sent(calls, 'PATCH', '/batches/b1').map((c) => c.body)).toEqual([{ engagement_order: 'TEST/WO/04 dated 11/12/2026' }]);
   });
 
@@ -168,7 +175,7 @@ describe('the courses that have started', () => {
     const fee = { id: 'f1', course_id: 'c1', annexure_type_id: 'a3', annexure_name: 'Annexure 3', version: 1, fee_per_student: '10000.00', fee_includes_gst: false, pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18.00', milestone_config_set_id: null, milestone_config_name: null, bid_reference: 'BID/TEST/1', effective_from: '2026-11-13', effective_to: null, status: 'ACTIVE' };
     const calls = serve({
       'GET /auth/me': { data: invoicer },
-      'GET /lobby': { data: [waiting({ each_batch: true, annexure_type_id: 'a3', needs: [CONFIGURE] })] },
+      'GET /lobby': { data: [waiting({ annexure_type_id: 'a3', needs: [CONFIGURE] })] },
       'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
       'GET /financial-configs': { data: [fee] },
       'GET /milestone-configs': { data: [terms] },
@@ -193,7 +200,7 @@ describe('the courses that have started', () => {
   it('configure one batch alone also when its course gets its first fee', async () => {
     const calls = serve({
       'GET /auth/me': { data: invoicer },
-      'GET /lobby': { data: [waiting({ each_batch: true })] },
+      'GET /lobby': { data: [waiting()] },
       'GET /annexure-types': { data: [{ id: 'a3', name: 'Annexure 3', is_active: true }] },
       'GET /financial-configs': { data: [] },
       'GET /milestone-configs': { data: [terms] },
@@ -248,7 +255,7 @@ describe('the courses that have started', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'Web Development · WD' })).toBeInTheDocument());
     expect(pick).toHaveValue('c1');
     await userEvent.selectOptions(pick, 'new');
-    expect(screen.getByLabelText('Category')).toHaveValue('Sample Centre');
+    expect(screen.queryByLabelText('Category')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('Course confirmed for 1 batch.')).toBeInTheDocument();
     expect(sent(calls, 'POST')[0]!.body).toEqual({ new_course: { name: 'Web Development', category: 'Sample Centre' } });
@@ -355,7 +362,7 @@ describe('a batch that is already configured', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
     expect(await dialog.findByText('Per student course fee must be more than 0')).toBeInTheDocument();
     expect(amount).toHaveAttribute('aria-invalid', 'true');
-    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Amended rate', fee: { fee_per_student: '0', tax_treatment: 'TAXABLE', gst_rate: '18.00', fee_includes_gst: false, bid_reference: null } });
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Amended rate', fee: { fee_per_student: '0', tax_treatment: 'TAXABLE', gst_rate: '18.00', fee_includes_gst: false } });
   });
 
   it('is only shown to someone who may not change it', async () => {

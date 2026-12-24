@@ -48,6 +48,25 @@ describe('a milestone configuration', () => {
     expect(sent(calls, 'PUT')).toHaveLength(1);
   });
 
+  it('numbers its milestones and documents by itself, and shows payment days only where a milestone has its own', async () => {
+    const calls = page({ 'GET /milestone-configs/c1': { data: config({ notes: 'Kept', items: [item(1, 'M1', 'Commencement', '50.00'), item(2, 'M2', 'Completion', '33.33'), { ...item(3, 'LAST', 'Placement', '16.67'), payment_terms_days: 45 }] }) }, 'PUT /milestone-configs/c1': { message: 'Draft saved', data: config() } }, ...all);
+    await screen.findByText('(together 100%)');
+    expect(screen.queryByLabelText(/^Code/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Notes/)).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Payment due after/).map((f) => (f as HTMLInputElement).value)).toEqual(['45']);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove milestone 1' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add a document' })[0]!);
+    await userEvent.type(screen.getByLabelText('Name of document 1'), 'Attendance sheet');
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Draft saved')).toBeInTheDocument();
+    const body = sent(calls, 'PUT')[0]!.body as { items: object[] };
+    expect(body).not.toHaveProperty('notes');
+    expect(body.items).toMatchObject([
+      { sequence: 1, code: 'M1', name: 'Completion', required_documents: [{ code: 'ATTENDANCE_SHEET_1', label: 'Attendance sheet' }], payment_terms_days: null },
+      { sequence: 2, code: 'LAST', name: 'Placement', payment_terms_days: 45 },
+    ]);
+  });
+
   it('is activated after the older version is ended, when the user asks for that', async () => {
     const calls = page(
       {

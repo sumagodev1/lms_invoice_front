@@ -125,6 +125,12 @@ export const api = {
   },
 };
 
+/* Tells the server that this user signs out, for the audit log. Signing out waits for nothing and goes on without a server. */
+export function sayGoodbye(): void {
+  const t = token.get();
+  if (t) void fetch(`${BASE}/auth/logout`, { method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${t}` }, keepalive: true }).catch(() => undefined);
+}
+
 /* The file name a download answer gives (filename*, else filename), or the fallback. */
 export function downloadName(disposition: string | null, fallback: string): string {
   const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '');

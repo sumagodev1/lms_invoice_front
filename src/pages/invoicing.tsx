@@ -211,11 +211,11 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
             <p id={why} className="ms-why" title={m.blockers.join('\n')}>
               {m.blockers[0]}
               {m.blockers.length > 1 ? ` and ${m.blockers.length - 1} more` : ''}
-              {m.status === 'DUE' && m.blockers.some((x) => /verification|placement|document/i.test(x)) && can('batches.view') && can('verifications.create') ? (
+              {m.status === 'DUE' && m.blockers.some((x) => /^placement|document/i.test(x)) && can('batches.view') && can('verifications.create') ? (
                 <>
                   {'. '}
-                  <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Verifications of ${b.name}`}>
-                    Verifications
+                  <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Placement of ${b.name}`}>
+                    Enter placement
                   </Link>
                 </>
               ) : null}
@@ -313,11 +313,9 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
         const wrong: Record<string, string> = {};
         if (!/^[1-9]\d{0,6}$/.test(x.quantity.trim())) wrong.quantity = 'Enter a positive whole number';
         else if (recount && !p) wrong.quantity = 'Wait for the new amount to show';
-        if (r.required) {
-          if (!x.engagement_order.trim()) wrong.engagement_order = 'Enter the Engagement Order: it is printed on the invoice';
-          if (!x.client_po_number.trim() && !r.purchase_order) wrong.client_po_number = 'Enter the Batch-wise Order number: it is printed on the invoice';
-          if (x.client_po_number.trim() && !x.client_po_date) wrong.client_po_date = 'Enter the date of the Batch-wise Order: it is printed on the invoice';
-        }
+        if (!x.engagement_order.trim()) wrong.engagement_order = 'Enter the Engagement Order: it is printed on the invoice';
+        if (!x.client_po_number.trim() && !r.purchase_order) wrong.client_po_number = 'Enter the Batch-wise Order number: it is printed on the invoice';
+        if (x.client_po_number.trim() && !x.client_po_date) wrong.client_po_date = 'Enter the date of the Batch-wise Order: it is printed on the invoice';
         if (!x.client_po_number.trim() && x.client_po_date) wrong.client_po_number = 'Enter the order number of this date';
         if (needReason && x.reason.trim().length < 3) wrong.reason = 'Reason is required (at least 3 characters)';
         return wrong;
@@ -351,12 +349,12 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
           form={form}
           name="client_po_number"
           label="Batch-wise Order number"
-          required={r.required && !r.purchase_order}
+          required={!r.purchase_order}
           maxLength={60}
           hint={sarthiPo ? `Printed now: purchase order ${sarthiPo.number} dated ${date(sarthiPo.date)}. Enter the client's order to print it instead.` : 'The order of the client for this batch.'}
         />
-        <TextField form={form} name="client_po_date" label="Batch-wise Order date" type="date" required={r.required && !sarthiPo} hint="Printed with the number: 6500000000 dated 02/12/2026." />
-        <TextField form={form} name="engagement_order" label="Engagement Order" required={r.required} wide maxLength={200} hint={engagementHint} />
+        <TextField form={form} name="client_po_date" label="Batch-wise Order date" type="date" required={!sarthiPo} hint="Printed with the number: 6500000000 dated 02/12/2026." />
+        <TextField form={form} name="engagement_order" label="Engagement Order" required wide maxLength={200} hint={engagementHint} />
         {needReason ? <TextField form={form} name="reason" label="Reason for the change" rows={2} required wide maxLength={1000} hint="Needed for a new student count, or an order that replaces another." /> : null}
       </div>
       {p?.exceeds_limit ? (
@@ -471,7 +469,6 @@ export function MilestonePage() {
                       ['Condition', m.eligibility_condition],
                       ['Share of the fee', pct(m.percentage)],
                       ['Expected date', date(m.expected_date)],
-                      ['Verifications needed', m.required_verifications.map(label).join(', ') || 'None'],
                       m.placement_threshold ? ['Placement needed', pct(m.placement_threshold)] : null,
                       ['Still needed', <StillNeeded key="n" m={m} />],
                     ]}
@@ -546,14 +543,13 @@ export function MilestonePage() {
               </Card>
             ) : null}
             {d.approvals.length ? (
-              <Card title="Verifications" flush>
+              <Card title="Placement" flush>
                 <Table
-                  caption="Verifications of this milestone"
+                  caption="Placement of the batch"
                   rows={d.approvals}
                   rowKey={(a) => a.id}
                   empty=""
                   columns={[
-                    { key: 'kind', label: 'Verification', cell: (a) => label(a.kind) },
                     { key: 'date', label: 'Date', nowrap: true, cell: (a) => date(a.event_date) },
                     { key: 'placement', label: 'Placement', num: true, cell: (a) => pct(a.placement_percentage) },
                     { key: 'submitted', label: 'Submitted', cell: (a) => `${dateTime(a.submitted_at)} by ${a.submitted_by_name}` },

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { FilterBar } from '../components/filters';
-import { CheckField, ConfirmDialog, FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
+import { CheckField, ConfirmDialog, FormDialog, SelectField, TextField, useForm } from '../components/form';
 import { historyColumns } from '../components/history';
 import { Pager, Table } from '../components/table';
-import { Badge, Icon, OnOff, PageHead, Ready, useToast } from '../components/ui';
+import { Icon, OnOff, PageHead, Ready, useToast } from '../components/ui';
 import { count, dateTime, label } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan, useSession } from '../session';
@@ -12,7 +12,7 @@ import type { AuditRow, PermissionModule, Role, User } from '../types';
 import { PasswordField } from './account';
 
 /* ── Users (PRD §3) ────────────────────────────────────────────────────────────────────────────────────────────────── */
-type UserDialogs = { is: 'edit'; row: User | null } | { is: 'permissions' | 'delete'; row: User };
+type UserDialogs = { is: 'edit'; row: User | null } | { is: 'delete'; row: User };
 export function UsersPage() {
   const can = useCan();
   const { user: me } = useSession();
@@ -61,7 +61,7 @@ export function UsersPage() {
               empty="No user matches."
               columns={[
                 { key: 'name', label: 'User', cell: (u) => (<><b>{u.name}</b>{u.id === me?.id ? ' (you)' : ''}<small>{u.email}</small></>) },
-                { key: 'role', label: 'Role', cell: (u) => (<>{u.role_name}{u.grants.length || u.denials.length ? <small>with {[u.grants.length ? `${u.grants.length} added` : '', u.denials.length ? `${u.denials.length} taken away` : ''].filter(Boolean).join(', ')}</small> : null}</>) },
+                { key: 'role', label: 'Role', cell: (u) => u.role_name },
                 { key: 'last', label: 'Last sign-in', nowrap: true, cell: (u) => dateTime(u.last_login_at) },
                 { key: 'status', label: 'Status', cell: (u) => <OnOff on={u.is_active} /> },
                 {
@@ -73,11 +73,6 @@ export function UsersPage() {
                         {can('users_roles.edit') ? (
                           <button type="button" className="btn ghost sm" onClick={() => setDialog({ is: 'edit', row: u })}>
                             Edit
-                          </button>
-                        ) : null}
-                        {can('users_roles.edit') && !u.role_is_super && u.id !== me?.id ? (
-                          <button type="button" className="btn ghost sm" onClick={() => setDialog({ is: 'permissions', row: u })}>
-                            Permissions
                           </button>
                         ) : null}
                         {can('users_roles.delete') && u.id !== me?.id ? (
@@ -97,7 +92,6 @@ export function UsersPage() {
         )}
       </Ready>
       {dialog?.is === 'edit' ? <UserDialog row={dialog.row} roles={roles.data ?? []} onClose={close} onDone={done} /> : null}
-      {dialog?.is === 'permissions' ? <UserPermissions u={dialog.row} role={roles.data?.find((r) => r.id === dialog.row.role_id)} onClose={close} onDone={done} /> : null}
       {dialog?.is === 'delete' ? (
         <ConfirmDialog title={`Delete ${dialog.row.name}?`} yes="Delete user" danger onClose={close} save={async () => done((await api.del(`/users/${dialog.row.id}`)).message)}>
           <p>They can no longer sign in. Their name stays in the history of what they did.</p>
@@ -151,27 +145,7 @@ function UserDialog({ row, roles, onClose, onDone }: { row: User | null; roles: 
   );
 }
 
-/* A user's own additions to and exceptions from the role. */
-function UserPermissions({ u, role, onClose, onDone }: { u: User; role: Role | undefined; onClose: () => void; onDone: (m: string) => void }) {
-  const form = useForm({ grants: u.grants, denials: u.denials });
-  const { grants, denials } = form.values;
-  const given = new Set(role?.permissions ?? []);
-  const on = (p: string) => (given.has(p) ? !denials.includes(p) : grants.includes(p));
-  const toggle = (p: string) =>
-    given.has(p)
-      ? form.set('denials', denials.includes(p) ? denials.filter((x) => x !== p) : [...denials, p])
-      : form.set('grants', grants.includes(p) ? grants.filter((x) => x !== p) : [...grants, p]);
-  return (
-    <FormDialog title={`Permissions of ${u.name}`} form={form} size="wide" onClose={onClose} save={async () => onDone((await api.put(`/users/${u.id}/permissions`, { grants: grants.filter((p) => !given.has(p)), denials: denials.filter((p) => given.has(p)) })).message)}>
-      <p className="dialog-text">
-        The role {u.role_name} gives the ticked permissions. What you change here applies to this user only and is marked.
-      </p>
-      <PermissionList on={on} toggle={toggle} marked={(p) => (given.has(p) ? (denials.includes(p) ? 'taken away' : null) : grants.includes(p) ? 'added' : null)} />
-    </FormDialog>
-  );
-}
-
-function PermissionList({ on, toggle, disabled, marked, setAll }: { on: (p: string) => boolean; toggle: (p: string) => void; disabled?: boolean; marked?: (p: string) => string | null; setAll?: (keys: string[], value: boolean) => void }) {
+function PermissionList({ on, toggle, disabled, setAll }: { on: (p: string) => boolean; toggle: (p: string) => void; disabled?: boolean; setAll?: (keys: string[], value: boolean) => void }) {
   const { user: me } = useSession();
   const modules = useLoad<PermissionModule[]>('/permissions');
   /* Nobody but a Super Admin passes on a permission they do not have. */
@@ -197,13 +171,10 @@ function PermissionList({ on, toggle, disabled, marked, setAll }: { on: (p: stri
                 <div className="checks">
                   {m.actions.map((a) => {
                     const p = `${m.key}.${a.key}`;
-                    const mark = marked?.(p);
                     return (
                       <label key={p}>
                         <input type="checkbox" checked={on(p)} disabled={disabled || !mine(p)} onChange={() => toggle(p)} />
-                        <span>
-                          {a.label} {mark ? <Badge status={mark === 'added' ? 'GENERATED' : 'REJECTED'}>{mark}</Badge> : null}
-                        </span>
+                        <span>{a.label}</span>
                       </label>
                     );
                   })}
@@ -297,7 +268,7 @@ function RoleDialog({ row, copy, onClose, onDone }: { row: Role | null; copy?: R
   const can = useCan();
   const { user: me } = useSession();
   const from = row ?? copy;
-  const form = useForm({ name: row?.name ?? '', description: from?.description ?? '', is_active: row?.is_active ?? true, permissions: from?.permissions ?? [] });
+  const form = useForm({ name: row?.name ?? '', is_active: row?.is_active ?? true, permissions: from?.permissions ?? [] });
   const v = form.values;
   const locked = !!row && (row.is_super || row.id === me?.role.id || !can('users_roles.edit'));
   const chosen = new Set(v.permissions);
@@ -310,13 +281,12 @@ function RoleDialog({ row, copy, onClose, onDone }: { row: Role | null; copy?: R
       onClose={onClose}
       save={async () => {
         if (locked) return;
-        const body = { name: v.name, description: orNull(v.description), permissions: v.permissions, is_active: v.is_active };
+        const body = { name: v.name, permissions: v.permissions, is_active: v.is_active };
         onDone((row ? await api.patch(`/roles/${row.id}`, body) : await api.post('/roles', body)).message);
       }}
     >
       <div className="form-grid">
         <TextField form={form} name="name" label="Role name" required disabled={locked} maxLength={80} />
-        <TextField form={form} name="description" label="Description" disabled={locked} maxLength={500} />
         <CheckField form={form} name="is_active" label="Active" hint="Users of a role that is switched off cannot sign in." disabled={locked} />
       </div>
       <div style={{ marginTop: 14 }}>
@@ -338,7 +308,7 @@ function RoleDialog({ row, copy, onClose, onDone }: { row: Role | null; copy?: R
 /* ── Audit log (PRD §23) ───────────────────────────────────────────────────────────────────────────────────────────── */
 const ENTITIES = [
   'batch', 'batch_milestone', 'batch_conflict', 'verification', 'purchase_order', 'invoice', 'payment', 'program', 'course', 'annexure_type', 'financial_config', 'milestone_config', 'po_template',
-  'po_template_version', 'api_configuration', 'company_profile', 'client', 'settings', 'job', 'user', 'role',
+  'po_template_version', 'api_configuration', 'company_profile', 'client', 'centre', 'settings', 'report', 'notification', 'user', 'role', 'system',
 ];
 export function AuditPage() {
   const can = useCan();
@@ -347,7 +317,7 @@ export function AuditPage() {
   const users = useLoad<User[]>(can('users_roles.view') ? '/users' : null, { limit: 200 });
   return (
     <>
-      <PageHead title="Audit Log" sub="Who changed what, when and why. Entries are never changed or removed." />
+      <PageHead title="Audit Log" sub="Who did what, when and why: every change, sign-in, opened or downloaded file and export. Entries are never changed or removed." />
       <FilterBar
         filters={filters}
         show={['from', 'to']}

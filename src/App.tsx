@@ -57,7 +57,6 @@ const AnnexureDetail = page(annexures, 'AnnexurePage');
 const FinancialList = page(financials, 'FinancialList');
 const FinancialNew = page(financials, 'FinancialNew');
 const FinancialPage = page(financials, 'FinancialPage');
-const MilestoneList = page(milestones, 'MilestoneList');
 const MilestoneNew = page(milestones, 'MilestoneNew');
 const MilestoneConfigPage = page(milestones, 'MilestoneConfigPage');
 const ApiList = page(api, 'ApiList');
@@ -93,12 +92,11 @@ const ROUTES: [path: string, any: Permission[], element: ReactNode][] = [
   ['masters/programs', ['masters.view'], <Programs />],
   ['masters/courses', ['masters.view'], <Courses />],
   ['masters/centres', ['masters.view'], <Centres />],
-  ['config/annexures', ['annexure_config.view'], <Annexures />],
-  ['config/annexures/:id', ['annexure_config.view'], <AnnexureDetail />],
+  ['config/annexures', ['annexure_config.view', 'milestone_config.view', 'financial_config.view'], <Annexures />],
+  ['config/annexures/:id', ['annexure_config.view', 'milestone_config.view', 'financial_config.view'], <AnnexureDetail />],
   ['config/financials', ['financial_config.view'], <FinancialList />],
   ['config/financials/new', ['financial_config.configure'], <FinancialNew />],
   ['config/financials/:id', ['financial_config.view'], <FinancialPage />],
-  ['config/milestones', ['milestone_config.view', 'financial_config.view'], <MilestoneList />],
   ['config/milestones/new', ['milestone_config.configure'], <MilestoneNew />],
   ['config/milestones/:id', ['milestone_config.view', 'financial_config.view'], <MilestoneConfigPage />],
   ['config/api', ['api_config.view'], <ApiList />],

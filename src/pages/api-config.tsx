@@ -189,8 +189,6 @@ function Fields({ form, disabled, stored, paths }: { form: Form<Values>; disable
         <p className="muted small dialog-text">Nothing has to be entered here. What the answer of the API contains is recognised by itself.</p>
         <h3>Request</h3>
         <div className="form-grid">
-          <SelectField form={form} name="http_method" label="Method" disabled={disabled} options={[{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }]} />
-          <TextField form={form} name="timeout_s" label="Give up after (seconds)" inputMode="numeric" disabled={disabled} />
           <fieldset className="wide" disabled={disabled}>
             <legend>Parameters sent with each call</legend>
             {params.map((p, n) => (

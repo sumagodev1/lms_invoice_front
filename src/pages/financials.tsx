@@ -71,10 +71,8 @@ export const EMPTY_FEE = {
   tax_treatment: 'TAXABLE',
   gst_rate: '',
   milestone_config_set_id: '',
-  bid_reference: '',
   effective_from: today(),
   effective_to: '',
-  notes: '',
 };
 type Values = typeof EMPTY_FEE;
 const toForm = (c: FinancialConfig): Values => Object.fromEntries(Object.entries(EMPTY_FEE).map(([k, d]) => [k, typeof d === 'boolean' ? c[k as 'fee_includes_gst'] : (c[k as keyof FinancialConfig] ?? '')])) as Values;
@@ -86,10 +84,8 @@ export const feeBody = (v: Values) => ({
   tax_treatment: v.tax_treatment,
   gst_rate: v.tax_treatment === 'TAXABLE' ? v.gst_rate.trim() : '0',
   milestone_config_set_id: v.milestone_config_set_id || null,
-  bid_reference: orNull(v.bid_reference),
   effective_from: v.effective_from || undefined,
   effective_to: v.effective_to || null,
-  notes: orNull(v.notes),
 });
 
 /* `active`: for a fee that is put in force at once, which cannot use a draft. `until`: the day it ends by itself, before the next one. */
@@ -110,7 +106,6 @@ export function FeeFields({ form, course, annexure, disabled, active, until }: {
         {v.pricing_method !== 'PER_CANDIDATE' ? (
           <TextField form={form} name="billing_units" label={v.pricing_method === 'PER_MONTH' ? 'Months billed per student' : 'Days billed per student'} required inputMode="decimal" disabled={disabled} />
         ) : null}
-        <TextField form={form} name="bid_reference" label="Bid reference" disabled={disabled} maxLength={200} hint="The financial bid the rate comes from." />
       </div>
       <h3>GST</h3>
       <div className="form-grid">
@@ -139,7 +134,6 @@ export function FeeFields({ form, course, annexure, disabled, active, until }: {
           options={usable.map((s) => ({ value: s.id, label: `${s.name}, version ${s.version}${s.status === 'DRAFT' ? ' (draft)' : ''}` }))}
           hint="Choose one only when this fee needs other milestones than usual."
         />
-        <TextField form={form} name="notes" label="Notes" rows={3} wide disabled={disabled} maxLength={2000} />
       </div>
     </>
   );

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { DownloadButton, fileSize, UploadButton } from '../components/files';
-import { FormDialog, orNull, ReasonDialog, SelectField, TextField, useForm, whole } from '../components/form';
+import { FormDialog, orNull, ReasonDialog, TextField, useForm, whole } from '../components/form';
 import { Pick } from '../components/filters';
 import { Badge, Card, Details, Notice, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, label, pct, today } from '../format';
@@ -9,13 +9,12 @@ import { useLoad } from '../hooks';
 import { useCan, useSession } from '../session';
 import type { Batch, StoredDocument, Verification } from '../types';
 
-export const KINDS = ['COMMENCEMENT', 'MID_COURSE', 'COMPLETION', 'CERTIFICATION', 'ASSESSMENT', 'PLACEMENT', 'ATTENDANCE'];
 const OTHER = 'SUPPORTING_DOCUMENT';
 type Dialog = { is: 'submit' } | { is: 'approve' | 'reject' | 'withdraw'; v: Verification } | { is: 'remove'; d: StoredDocument };
 
 /*
- * The verifications of a batch (PRD §19, §6.2): commencement, mid-course, completion, certification, assessment, placement.
- * Submitted with a date and its documents, then approved or rejected; each decision opens or closes a milestone.
+ * The placement of a batch (PRD §6.2, §19): its figures are submitted with a date and documents, then approved or rejected, which
+ * opens or closes the placement milestone. Verifications of other kinds, recorded before, are shown and not changed any more.
  */
 export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: () => void }) {
   const can = useCan();
@@ -33,38 +32,34 @@ export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: (
     reload();
   };
   const open = batch.status === 'APPROVED';
-  const live = new Set((list.data ?? []).filter((v) => v.status === 'SUBMITTED' || v.status === 'APPROVED').map((v) => v.kind));
-  const needed = [...new Set(batch.milestones.flatMap((m) => m.needed_verifications))];
-  const missing = needed.filter((k) => !live.has(k));
-  /* The documents each milestone asks for with this kind of verification. */
-  const documentsFor = (kind: string) => {
-    const out = new Map<string, string>();
-    for (const m of batch.milestones) if (m.needed_verifications.includes(kind)) for (const d of m.required_documents) out.set(d.code, d.label);
-    return [...out].map(([value, text]) => ({ value, label: text }));
-  };
+  const live = (list.data ?? []).some((v) => v.kind === 'PLACEMENT' && (v.status === 'SUBMITTED' || v.status === 'APPROVED'));
+  const waits = batch.milestones.filter((m) => m.needs_placement);
+  /* The documents its milestones ask for with the placement. */
+  const docs = [...new Map(waits.flatMap((m) => m.required_documents).map((d) => [d.code, d.label]))].map(([value, text]) => ({ value, label: text }));
+  const lackingOf = (v: Verification) => docs.filter((d) => !v.documents.some((x) => x.kind === d.value));
   return (
     <>
       <Card
-        title="Verifications"
-        sub={needed.length ? `These are needed before the milestones that ask for them can be invoiced: ${needed.map(label).join(', ')}.` : 'No milestone of this batch needs one: each can be invoiced as soon as its day is reached. They can still be recorded.'}
+        title="Placement"
+        sub={waits.length ? `Needed before ${waits.map((m) => m.code).join(', ')} can be invoiced.` : 'No milestone of this batch waits for the placement.'}
         actions={
-          open && can('verifications.create') ? (
+          open && !!list.data && !live && can('verifications.create') ? (
             <button type="button" className="btn" onClick={() => setDialog({ is: 'submit' })}>
-              Submit verification
+              Enter placement
             </button>
           ) : null
         }
       >
-        {batch.status === 'DRAFT' ? <Notice tone="info">Verifications can be submitted once the batch is approved.</Notice> : null}
-        {open && missing.length ? <p className="muted small">Not submitted yet: {missing.map(label).join(', ')}.</p> : null}
+        {batch.status === 'DRAFT' ? <Notice tone="info">The placement is entered once the batch is approved.</Notice> : null}
         <Ready of={list}>
           {(rows) =>
             rows.length ? (
               <div style={{ marginTop: 14 }}>
                 {rows.map((v) => {
-                  const waiting = v.status === 'SUBMITTED';
-                  const docs = documentsFor(v.kind);
-                  const lacking = docs.filter((d) => !v.documents.some((x) => x.kind === d.value));
+                  /* One of an earlier kind is history. */
+                  const now = v.kind === 'PLACEMENT';
+                  const waiting = now && v.status === 'SUBMITTED';
+                  const lacking = lackingOf(v);
                   return (
                     <article key={v.id} className="item-card">
                       <header>
@@ -82,7 +77,7 @@ export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: (
                               Reject
                             </button>
                           ) : null}
-                          {(waiting && can('verifications.create', 'verifications.approve')) || (v.status === 'APPROVED' && can('verifications.approve')) ? (
+                          {(waiting && can('verifications.create', 'verifications.approve')) || (now && v.status === 'APPROVED' && can('verifications.approve')) ? (
                             <button type="button" className="btn ghost sm" onClick={() => setDialog({ is: 'withdraw', v })}>
                               Withdraw
                             </button>
@@ -126,16 +121,16 @@ export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: (
                 })}
               </div>
             ) : (
-              <div className="empty small">No verification has been submitted for this batch.</div>
+              <div className="empty small">The placement of this batch has not been entered.</div>
             )
           }
         </Ready>
       </Card>
-      {dialog?.is === 'submit' ? <Submit batch={batch} missing={missing} live={live} onClose={close} onDone={(m) => { toast(m); reload(); }} /> : null}
+      {dialog?.is === 'submit' ? <Submit batch={batch} onClose={close} onDone={(m) => { toast(m); reload(); }} /> : null}
       {dialog?.is === 'approve' ? (
         <ReasonDialog
-          title={`Approve the ${label(dialog.v.kind).toLowerCase()} verification`}
-          text={`Dated ${date(dialog.v.event_date)}, submitted by ${dialog.v.submitted_by_name}.`}
+          title={"Approve the placement"}
+          text={`Dated ${date(dialog.v.event_date)}, submitted by ${dialog.v.submitted_by_name}.${lackingOf(dialog.v).length ? ` Add first: ${lackingOf(dialog.v).map((d) => d.label).join(', ')}. The invoice cannot be generated without it, and documents cannot be added after the approval.` : ''}`}
           label="Remarks"
           field="remarks"
           optional
@@ -145,12 +140,12 @@ export function Verifications({ batch, onChanged }: { batch: Batch; onChanged: (
         />
       ) : null}
       {dialog?.is === 'reject' ? (
-        <ReasonDialog title={`Reject the ${label(dialog.v.kind).toLowerCase()} verification`} saveLabel="Reject" danger onClose={close} save={(reason) => send(`/verifications/${dialog.v.id}/reject`, { reason })} />
+        <ReasonDialog title={"Reject the placement"} saveLabel="Reject" danger onClose={close} save={(reason) => send(`/verifications/${dialog.v.id}/reject`, { reason })} />
       ) : null}
       {dialog?.is === 'withdraw' ? (
         <ReasonDialog
-          title={`Withdraw the ${label(dialog.v.kind).toLowerCase()} verification`}
-          text="For a verification entered by mistake. It stays in the history, and a new one can be submitted."
+          title={"Withdraw the placement"}
+          text="For a placement entered by mistake. It stays in the history, and a new one can be submitted."
           saveLabel="Withdraw"
           danger
           onClose={close}
@@ -185,49 +180,35 @@ function AddDocument({ id, docs, onDone }: { id: string; docs: { value: string; 
   );
 }
 
-const EMPTY = { kind: '', event_date: today(), remarks: '', 'placement.successful_candidates': '', 'placement.employed': '', 'placement.self_employed': '', 'placement.in_both': '' };
-function Submit({ batch, missing, live, onClose, onDone }: { batch: Batch; missing: string[]; live: Set<string>; onClose: () => void; onDone: (message: string) => void }) {
-  const form = useForm({ ...EMPTY, kind: missing[0] ?? '' });
+const EMPTY = { event_date: today(), remarks: '', 'placement.successful_candidates': '', 'placement.employed': '', 'placement.self_employed': '', 'placement.in_both': '' };
+function Submit({ batch, onClose, onDone }: { batch: Batch; onClose: () => void; onDone: (message: string) => void }) {
+  const form = useForm(EMPTY);
   const v = form.values;
-  const placement = v.kind === 'PLACEMENT';
   return (
     <FormDialog
-      title={`Submit a verification for ${batch.name}`}
+      title={`Placement of ${batch.name}`}
       form={form}
       saveLabel="Submit"
       onClose={onClose}
-      check={(x): Record<string, string> => (x.kind ? {} : { kind: 'Choose the verification' })}
       save={async () => {
         const r = await api.post(`/batches/${batch.id}/verifications`, {
-          kind: v.kind,
           event_date: v.event_date || undefined,
-          remarks: orNull(v.remarks),
-          ...(placement
-            ? {
-                placement: {
-                  successful_candidates: whole(v['placement.successful_candidates']) ?? undefined,
-                  employed: whole(v['placement.employed']) ?? undefined,
-                  self_employed: whole(v['placement.self_employed']) ?? undefined,
-                  in_both: whole(v['placement.in_both']) ?? 0,
-                },
-              }
-            : {}),
+          placement: {
+            successful_candidates: whole(v['placement.successful_candidates']) ?? undefined,
+            employed: whole(v['placement.employed']) ?? undefined,
+            self_employed: whole(v['placement.self_employed']) ?? undefined,
+            in_both: whole(v['placement.in_both']) ?? 0,
+          },
         });
         onDone(`${r.message}. Add its documents below.`);
       }}
     >
       <div className="form-grid">
-        <SelectField form={form} name="kind" label="Verification" required empty="Choose" options={KINDS.filter((k) => !live.has(k)).map((k) => ({ value: k, label: missing.includes(k) ? `${label(k)} (needed)` : label(k) }))} />
-        <TextField form={form} name="event_date" label="Date" type="date" required hint="The day it took place." />
-        {placement ? (
-          <>
-            <TextField form={form} name="placement.successful_candidates" label="Successful candidates" inputMode="numeric" required />
-            <TextField form={form} name="placement.employed" label="Employed" inputMode="numeric" required />
-            <TextField form={form} name="placement.self_employed" label="Self-employed" inputMode="numeric" required />
-            <TextField form={form} name="placement.in_both" label="Counted in both" inputMode="numeric" hint="Counted once in the placement percentage." />
-          </>
-        ) : null}
-        <TextField form={form} name="remarks" label="Remarks" wide rows={3} maxLength={2000} />
+        <TextField form={form} name="event_date" label="Date" type="date" required hint="The day of these figures." />
+        <TextField form={form} name="placement.successful_candidates" label="Successful candidates" inputMode="numeric" required />
+        <TextField form={form} name="placement.employed" label="Employed" inputMode="numeric" required />
+        <TextField form={form} name="placement.self_employed" label="Self-employed" inputMode="numeric" required />
+        <TextField form={form} name="placement.in_both" label="Counted in both" inputMode="numeric" hint="Counted once in the placement percentage." />
       </div>
     </FormDialog>
   );

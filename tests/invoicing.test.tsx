@@ -8,11 +8,11 @@ import { person, refused, sent, serve, show } from './server';
 
 const me = { 'GET /auth/me': { data: person('Kiran', 'payments.add', 'invoices.generate') } };
 const invoice = { id: 'i1', invoice_number: 'INV/2026-27/0004', total_amount: '259600.00', received: '50000.00', outstanding: '209600.00' };
-const settings = (payment_allow_overpayment: boolean) => ({ 'GET /settings': { data: { payment_modes: ['NEFT', 'CHEQUE'], payment_allow_overpayment } } });
+const settings = { 'GET /settings': { data: { payment_modes: ['NEFT', 'CHEQUE'] } } };
 
 describe('recording a payment', () => {
   const openForm = async (routes: Parameters<typeof serve>[0]) => {
-    const calls = serve({ ...me, ...settings(false), ...routes });
+    const calls = serve({ ...me, ...settings, ...routes });
     const onDone = vi.fn();
     const onClose = vi.fn();
     show(<AddPayment invoice={invoice} onClose={onClose} onDone={onDone} />);
@@ -30,7 +30,7 @@ describe('recording a payment', () => {
     expect(screen.getByText('Full payment: nothing stays outstanding.')).toBeInTheDocument();
     await user.clear(amount);
     await user.type(amount, '209600.01');
-    expect(screen.getByText(/₹0\.01 more than what is outstanding\. The settings do not allow this\./)).toBeInTheDocument();
+    expect(screen.getByText(/₹0\.01 more than what is outstanding: this cannot be saved\./)).toBeInTheDocument();
   });
 
   it('checks the form, goes to the first wrong field, and sends nothing until it is right', async () => {
@@ -69,7 +69,7 @@ describe('recording a payment', () => {
 });
 
 describe('generating an invoice', () => {
-  const references = { engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2026-12-02', purchase_order: null, required: true };
+  const references = { engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2026-12-02', purchase_order: null };
   const details = {
     'GET /batch-milestones/m1/details': {
       data: {
@@ -189,7 +189,7 @@ describe('the table of courses and milestones', () => {
   const user = person('Meera', 'invoices.view', 'invoices.generate', 'invoices.update_quantity', 'payments.add');
   const detailsOf = (n: number) => ({
     milestone: { id: 'm1', code: 'M1', name: 'First day', percentage: '50.00' }, batch: { id: 'b1', name: 'Batch 1' }, quantities: { original: 30, approved: 30, invoice: n, source: 'DEFAULT', limit: 30 }, amounts: amounts(n), sac_code: '999293',
-    references: { engagement_order: 'TEST/WO/01', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2027-01-01', purchase_order: null, required: true },
+    references: { engagement_order: 'TEST/WO/01', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2027-01-01', purchase_order: null },
   });
 
   it('has course, start, end, and one column per milestone; only a reached milestone can be generated', async () => {
@@ -288,7 +288,7 @@ describe('the table of courses and milestones', () => {
     let paid = false;
     const calls = serve({
       'GET /auth/me': { data: user },
-      ...settings(false),
+      ...settings,
       'GET /invoicing/batches': () => ({
         data: [course([milestone(1, { status: paid ? 'PAID' : 'GENERATED', blockers: [], amounts: null, invoice: { id: 'i1', invoice_number: 'INV/26-27/0001', invoice_date: '2027-01-01', due_date: '2027-01-31', total_amount: '177000.00', received: paid ? '177000.00' : '0.00', outstanding: paid ? '0.00' : '177000.00' } })])],
         meta,

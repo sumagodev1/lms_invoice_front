@@ -210,7 +210,7 @@ interface DialogProps {
 /*
  * ── The configuration of a started batch ────────────────────────────────────────────────────────────────────────────────
  * Its engagement order, and the Annexure and fee of its course: entered when the course has none in force on the start date, else
- * shown as they are. Each batch is then configured on its own (OPEN_QUESTIONS Q-65), unless the setting says the course does it.
+ * shown as they are. Each batch is configured on its own (OPEN_QUESTIONS Q-65).
  */
 function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const can = useCan();
@@ -246,12 +246,12 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       }
     }
     /* This batch alone; the next batches of the course wait for their own. */
-    if (b.each_batch && b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
+    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
     done(message);
   };
   return (
     <FormDialog
-      title={`Configure ${b.each_batch ? (b.name ?? b.course_name) : b.course_name}`}
+      title={`Configure ${b.name ?? b.course_name}`}
       form={form}
       size="full"
       saveLabel="Save and start"
@@ -263,9 +263,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       <div className="dialog-text">
         <p>
           The Annexure decides when each invoice is due, the fee what it amounts to.{' '}
-          {b.each_batch
-            ? `Save and start configures ${b.name} alone. The fee is kept for ${b.course_name}: its next batches have it filled in, and each waits for its own Save and start.`
-            : `They apply to ${b.name} and to every later batch of ${b.course_name}, which then starts without this step.`}
+          Save and start configures {b.name} alone. The fee is kept for {b.course_name}: its next batches have it filled in, and each waits for its own Save and start.
         </p>
       </div>
       <h3>Batch</h3>
@@ -312,7 +310,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
             items={[
               ['Fee of the course', feeText(inForce)],
               ['In force', inForce.effective_to ? `${date(inForce.effective_from)} to ${date(inForce.effective_to)}` : `From ${date(inForce.effective_from)}`],
-              ['Bid reference', inForce.bid_reference ?? '–'],
+              inForce.bid_reference ? ['Bid reference', inForce.bid_reference] : null,
             ]}
           />
           <p className="hint">
@@ -355,7 +353,8 @@ function ConfirmCourse({ b, onClose, done }: DialogProps) {
   const courses = useLoad<Course[]>('/courses', { program_id: b.program_id, is_active: true });
   const there = b.external_course;
   const mayAdd = can('masters.create');
-  const form = useForm({ course_id: b.suggestions[0]?.id ?? '', name: there?.name ?? '', category: b.centre_name ?? '' });
+  /* A new course of the same name is told apart by the centre it came from. */
+  const form = useForm({ course_id: b.suggestions[0]?.id ?? '', name: there?.name ?? '' });
   const v = form.values;
   const add = v.course_id === 'new';
   return (
@@ -365,7 +364,7 @@ function ConfirmCourse({ b, onClose, done }: DialogProps) {
       saveLabel="Confirm"
       onClose={onClose}
       check={(x): Record<string, string> => (x.course_id ? {} : { course_id: 'Choose a course' })}
-      save={async () => done((await api.post(`/lobby/${b.id}/course`, add ? { new_course: { name: v.name, category: orNull(v.category) } } : { course_id: v.course_id })).message)}
+      save={async () => done((await api.post(`/lobby/${b.id}/course`, add ? { new_course: { name: v.name, category: b.centre_name } } : { course_id: v.course_id })).message)}
     >
       <div className="dialog-text">
         <p>
@@ -385,8 +384,7 @@ function ConfirmCourse({ b, onClose, done }: DialogProps) {
       />
       {add ? (
         <div className="form-grid" style={{ marginTop: 14 }}>
-          <TextField form={form} name="name" label="Course name" required maxLength={300} />
-          <TextField form={form} name="category" label="Category" maxLength={300} hint="Tells it apart from the one with the same name." />
+          <TextField form={form} name="name" label="Course name" required wide maxLength={300} />
         </div>
       ) : null}
     </FormDialog>

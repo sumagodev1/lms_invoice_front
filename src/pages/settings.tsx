@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, messageOf } from '../api';
-import { PrivateImage, UploadButton } from '../components/files';
-import { CheckField, ConfirmDialog, Field, FormBox, FormDialog, orNull, SelectField, TextField, useForm, whole, type Form } from '../components/form';
+import { PrivateImage } from '../components/files';
+import { CheckField, ConfirmDialog, Field, FormBox, FormDialog, orNull, TextField, useForm, whole, type Form } from '../components/form';
 import { Table } from '../components/table';
-import { Badge, Card, Icon, Modal, Notice, OnOff, PageHead, Ready, Tabs, useToast } from '../components/ui';
-import { dateTime, label } from '../format';
+import { Badge, Card, Icon, Notice, OnOff, PageHead, Ready, Tabs, useToast } from '../components/ui';
 import { useAction, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { Client, CompanyProfile, JobRow, Settings } from '../types';
+import type { Client, Company, Settings } from '../types';
 
-const TABS = { company: 'Company profiles', clients: 'Clients', rules: 'Invoicing rules', jobs: 'Background jobs' } as const;
+const TABS = { company: 'Company', clients: 'Clients', rules: 'Invoicing rules' } as const;
 type Tab = keyof typeof TABS;
 
 export function SettingsPage() {
@@ -19,10 +18,9 @@ export function SettingsPage() {
     <>
       <PageHead title="Company and Settings" sub="Who invoices, who is billed, and the rules of the module. Documents already issued keep what they printed." />
       <Tabs name="Settings" value={tab} onChange={(t) => view.set({ tab: t === 'company' ? '' : t })} tabs={(Object.keys(TABS) as Tab[]).map((key) => ({ key, label: TABS[key] }))} />
-      {tab === 'company' ? <Companies /> : null}
+      {tab === 'company' ? <CompanyTab /> : null}
       {tab === 'clients' ? <Clients /> : null}
       {tab === 'rules' ? <Rules /> : null}
-      {tab === 'jobs' ? <Jobs /> : null}
     </>
   );
 }
@@ -44,144 +42,124 @@ function MakeDefault({ path, name, text, onDone }: { path: string; name: string;
   );
 }
 
-/* ── Company profiles: the seller on tax invoices (PRD §10.2) ──────────────────────────────────────────────────────── */
-function Companies() {
-  const can = useCan();
-  const toast = useToast();
-  const may = can('settings.configure');
-  const list = useLoad<CompanyProfile[]>('/company-profiles');
-  const [edit, setEdit] = useState<CompanyProfile | 'new' | null>(null);
-  const [logo, setLogo] = useState<string | null>(null);
-  const done = (m: string) => {
-    toast(m);
-    list.reload();
-  };
-  const shown = list.data?.find((c) => c.id === logo);
-  return (
-    <Card
-      title="Company profiles"
-      sub="The default one is the seller on new tax invoices."
-      flush
-      actions={
-        may ? (
-          <button type="button" className="btn" onClick={() => setEdit('new')}>
-            <Icon name="plus" size={16} /> Add company
-          </button>
-        ) : null
-      }
-    >
-      <Ready of={list}>
-        {(rows) => (
-          <Table
-            caption="Company profiles"
-            rows={rows}
-            rowKey={(c) => c.id}
-            empty="No company profile yet. An invoice cannot be generated without one."
-            columns={[
-              { key: 'name', label: 'Company', cell: (c) => (<><b>{c.name}</b> {c.is_default ? <DefaultBadge /> : null}<small>{c.address}</small></>) },
-              { key: 'state', label: 'State', cell: (c) => `${c.state} (${c.state_code})` },
-              { key: 'gstin', label: 'GSTIN', cell: (c) => c.gstin ?? '–' },
-              { key: 'bank', label: 'Bank', cell: (c) => (c.bank_name ? (<>{c.bank_name}<small>{c.bank_ifsc}</small></>) : '–') },
-              { key: 'logo', label: 'Logo', cell: (c) => (c.logo_document_id ? <PrivateImage path={`/company-profiles/${c.id}/logo`} version={c.logo_document_id} alt={`Logo of ${c.name}`} className="logo-thumb" /> : 'None') },
-              { key: 'status', label: 'Status', cell: (c) => <OnOff on={c.is_active} /> },
-              ...(may
-                ? [
-                    {
-                      key: 'act',
-                      label: 'Actions',
-                      cell: (c: CompanyProfile) => (
-                        <div className="row-actions">
-                          <button type="button" className="btn ghost sm" onClick={() => setEdit(c)}>
-                            Edit
-                          </button>
-                          <button type="button" className="btn ghost sm" onClick={() => setLogo(c.id)}>
-                            {c.logo_document_id ? 'Logo' : 'Add logo'}
-                          </button>
-                          {!c.is_default && c.is_active ? <MakeDefault path={`/company-profiles/${c.id}/make-default`} name={c.name} text="New tax invoices name it as the seller." onDone={done} /> : null}
-                        </div>
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-      </Ready>
-      {edit ? <CompanyDialog row={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={done} reload={list.reload} /> : null}
-      {shown ? <LogoDialog c={shown} onClose={() => setLogo(null)} onDone={done} reload={list.reload} /> : null}
-    </Card>
-  );
+/* ── The company: the seller on tax invoices (PRD §10.2) ───────────────────────────────────────────────────────────── */
+function CompanyTab() {
+  const company = useLoad<Company | null>('/company');
+  if (!company.data && (company.loading || company.error)) return <Ready of={company}>{() => null}</Ready>;
+  /* No company yet is an answer too: the empty form, which stays as it is while it is saved. */
+  return <CompanyForm c={company.data} put={company.put} />;
 }
 
 const COMPANY = {
   name: '', address: '', state: '', state_code: '', country: 'India', gstin: '', pan: '', email: '', phone: '', bank_name: '', bank_account_name: '', bank_account_number: '', bank_ifsc: '', bank_branch: '',
-  signatory_name: '', signatory_designation: '', is_active: true,
+  signatory_name: '', signatory_designation: '',
 };
 const fill = <T extends object>(empty: T, row: object | null): T => (row ? (Object.fromEntries(Object.entries(empty).map(([k, d]) => [k, (row as Record<string, unknown>)[k] ?? (typeof d === 'boolean' ? d : '')])) as T) : empty);
 const bodyOf = (v: object) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' && !['name', 'address', 'billing_address', 'state', 'state_code', 'country'].includes(k) ? orNull(x) : x]));
 
-function Place<T extends { state: string; state_code: string; country: string; gstin: string }>({ form: f, gst }: { form: Form<T>; gst: string }) {
+function Place<T extends { state: string; state_code: string; country: string; gstin: string }>({ form: f, gst, disabled }: { form: Form<T>; gst: string; disabled?: boolean }) {
   const form = f as unknown as Form<{ state: string; state_code: string; country: string; gstin: string }>;
   return (
     <>
-      <TextField form={form} name="state" label="State" required maxLength={60} />
-      <TextField form={form} name="state_code" label="GST state code" required inputMode="numeric" maxLength={2} hint="Two digits, for example 27 for Maharashtra. Decides CGST + SGST or IGST." />
-      <TextField form={form} name="country" label="Country" required maxLength={60} />
-      <TextField form={form} name="gstin" label={gst} upper maxLength={15} />
+      <TextField form={form} name="state" label="State" required disabled={disabled} maxLength={60} />
+      <TextField form={form} name="state_code" label="GST state code" required disabled={disabled} inputMode="numeric" maxLength={2} hint="Two digits, for example 27 for Maharashtra. Decides CGST + SGST or IGST." />
+      <TextField form={form} name="country" label="Country" required disabled={disabled} maxLength={60} />
+      <TextField form={form} name="gstin" label={gst} upper disabled={disabled} maxLength={15} />
     </>
   );
 }
 
-function CompanyDialog({ row, onClose, onDone, reload }: { row: CompanyProfile | null; onClose: () => void; onDone: (m: string) => void; reload: () => void }) {
-  const form = useForm(fill(COMPANY, row));
+function CompanyForm({ c, put }: { c: Company | null; put: (c: Company) => void }) {
+  const toast = useToast();
+  const no = !useCan()('settings.configure');
+  const [saved, setSaved] = useState(() => fill(COMPANY, c));
+  const form = useForm(saved);
   const [logo, setLogo] = useState<File | null>(null);
-  /* Saved, but its logo was not: trying again changes this company and does not add it twice. */
-  const saved = useRef(row?.id ?? null);
-  const save = async () => {
-    const r = saved.current ? await api.put<CompanyProfile>(`/company-profiles/${saved.current}`, bodyOf(form.values)) : await api.post<CompanyProfile>('/company-profiles', bodyOf(form.values));
-    saved.current = r.data.id;
-    if (logo) {
+  const [removing, setRemoving] = useState(false);
+  const { busy, error, run } = useAction();
+  const dirty = !!logo || JSON.stringify(saved) !== JSON.stringify(form.values);
+  const save = () =>
+    run(async () => {
+      let r;
       try {
-        await api.upload(`/company-profiles/${r.data.id}/logo`, logo);
+        r = await api.put<Company>('/company', bodyOf(form.values));
       } catch (e) {
-        reload();
-        throw new Error(`The company is saved, but not its logo: ${messageOf(e)}`);
+        form.setErrors((e as { fields?: () => Record<string, string> }).fields?.() ?? {});
+        throw e;
       }
-    }
-    onDone(logo ? `${r.message}, with its logo` : r.message);
-  };
+      const now = fill(COMPANY, r.data);
+      form.setErrors({});
+      form.patch(now);
+      setSaved(now);
+      put(r.data);
+      if (logo) {
+        try {
+          put((await api.upload<Company>('/company/logo', logo)).data);
+        } catch (e) {
+          throw new Error(`The company is saved, but not its logo: ${messageOf(e)}`);
+        }
+        setLogo(null);
+      }
+      toast(logo ? `${r.message}, with its logo` : r.message);
+    });
   return (
-    <FormDialog title={row ? `Edit ${row.name}` : 'Add company profile'} size="wide" form={form} onClose={onClose} save={save}>
-      <div className="form-grid">
-        <LogoField row={row} file={logo} pick={setLogo} />
-        <TextField form={form} name="name" label="Company name" required wide maxLength={200} />
-        <TextField form={form} name="address" label="Registered address" required wide rows={3} maxLength={600} />
-        <Place form={form} gst="GSTIN" />
-        <TextField form={form} name="pan" label="PAN" upper maxLength={10} />
-        <TextField form={form} name="phone" label="Phone" maxLength={40} />
-        <TextField form={form} name="email" label="Email" maxLength={200} />
-      </div>
-      <h3 style={{ margin: '18px 0 8px' }}>Bank, as printed on invoices</h3>
-      <div className="form-grid">
-        <TextField form={form} name="bank_name" label="Bank name" maxLength={120} />
-        <TextField form={form} name="bank_branch" label="Branch" maxLength={200} />
-        <TextField form={form} name="bank_account_name" label="Account name" maxLength={200} />
-        <TextField form={form} name="bank_account_number" label="Account number" maxLength={34} />
-        <TextField form={form} name="bank_ifsc" label="IFSC code" upper maxLength={11} />
-      </div>
-      <h3 style={{ margin: '18px 0 8px' }}>Signature</h3>
-      <div className="form-grid">
-        <TextField form={form} name="signatory_name" label="Signatory name" maxLength={120} />
-        <TextField form={form} name="signatory_designation" label="Signatory designation" maxLength={120} />
-        <CheckField form={form} name="is_active" label="Active" />
-      </div>
-    </FormDialog>
+    <Card title="Company" sub="The seller on new tax invoices.">
+      {c ? null : <Notice tone="warn">No company yet. An invoice cannot be generated without it.</Notice>}
+      <FormBox
+        onSubmit={save}
+        error={error}
+        shown={Object.keys(COMPANY)}
+        actions={
+          no ? null : (
+            <button className="btn" disabled={busy || !dirty}>
+              {busy ? 'Saving…' : dirty || !c ? 'Save company' : 'Saved'}
+            </button>
+          )
+        }
+      >
+        <div className="form-grid">
+          <LogoField c={c} file={logo} pick={setLogo} remove={() => setRemoving(true)} disabled={no} />
+          <TextField form={form} name="name" label="Company name" required wide disabled={no} maxLength={200} />
+          <TextField form={form} name="address" label="Registered address" required wide rows={3} disabled={no} maxLength={600} />
+          <Place form={form} gst="GSTIN" disabled={no} />
+          <TextField form={form} name="pan" label="PAN" upper disabled={no} maxLength={10} />
+        </div>
+        <h3>Bank, as printed on invoices</h3>
+        <div className="form-grid">
+          <TextField form={form} name="bank_name" label="Bank name" disabled={no} maxLength={120} />
+          <TextField form={form} name="bank_branch" label="Branch" disabled={no} maxLength={200} />
+          <TextField form={form} name="bank_account_name" label="Account name" disabled={no} maxLength={200} />
+          <TextField form={form} name="bank_account_number" label="Account number" disabled={no} maxLength={34} />
+          <TextField form={form} name="bank_ifsc" label="IFSC code" upper disabled={no} maxLength={11} />
+        </div>
+        <h3>Signature</h3>
+        <div className="form-grid">
+          <TextField form={form} name="signatory_name" label="Signatory name" disabled={no} maxLength={120} />
+          <TextField form={form} name="signatory_designation" label="Signatory designation" disabled={no} maxLength={120} />
+        </div>
+      </FormBox>
+      {removing ? (
+        <ConfirmDialog
+          title="Remove the logo?"
+          yes="Remove logo"
+          danger
+          onClose={() => setRemoving(false)}
+          save={async () => {
+            const r = await api.del<Company>('/company/logo');
+            put(r.data);
+            toast(r.message);
+          }}
+        >
+          <p>New invoices are printed without it. Those already issued keep theirs.</p>
+        </ConfirmDialog>
+      ) : null}
+    </Card>
   );
 }
 
 const LOGO_HINT = 'PNG or JPG, at most 2 MB. Printed at the top left of new invoices; those already issued do not change.';
-/* The logo in the company's form: chosen here, sent when the form is saved. */
-function LogoField({ row, file, pick }: { row: CompanyProfile | null; file: File | null; pick: (f: File | null) => void }) {
+/* The logo: chosen here, sent when the form is saved. */
+function LogoField({ c, file, pick, remove, disabled }: { c: Company | null; file: File | null; pick: (f: File | null) => void; remove: () => void; disabled: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -198,15 +176,22 @@ function LogoField({ row, file, pick }: { row: CompanyProfile | null; file: File
     setWrong(no);
     if (!no) pick(f);
   };
-  const has = !!file || !!row?.logo_document_id;
+  const stored = !file && !!c?.logo_document_id;
   return (
     <div className="field wide">
       <span id="logo-label" className="label">Logo on the invoice</span>
       <div className="logo-field" role="group" aria-labelledby="logo-label" aria-describedby="logo-hint">
-        {url ? <img className="logo-preview" src={url} alt="The logo chosen" /> : row?.logo_document_id ? <PrivateImage path={`/company-profiles/${row.id}/logo`} version={row.logo_document_id} alt={`Logo of ${row.name}`} /> : null}
-        <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>
-          {has ? 'Choose another logo' : 'Choose a logo'}
-        </button>
+        {url ? <img className="logo-preview" src={url} alt="The logo chosen" /> : c?.logo_document_id ? <PrivateImage path="/company/logo" version={c.logo_document_id} alt={`Logo of ${c.name}`} /> : disabled ? <span className="muted">None</span> : null}
+        {disabled ? null : (
+          <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>
+            {file || stored ? 'Choose another logo' : 'Choose a logo'}
+          </button>
+        )}
+        {stored && !disabled ? (
+          <button type="button" className="link-btn" onClick={remove}>
+            Remove logo
+          </button>
+        ) : null}
         {file ? (
           <button type="button" className="link-btn" onClick={() => pick(null)}>
             Do not use {file.name}
@@ -217,27 +202,6 @@ function LogoField({ row, file, pick }: { row: CompanyProfile | null; file: File
       {wrong ? <span className="err" role="alert">{wrong}</span> : null}
       <span id="logo-hint" className="hint">{LOGO_HINT}</span>
     </div>
-  );
-}
-
-function LogoDialog({ c, onClose, onDone, reload }: { c: CompanyProfile; onClose: () => void; onDone: (m: string) => void; reload: () => void }) {
-  const { busy, error, run } = useAction();
-  return (
-    <Modal title={`Logo of ${c.name}`} onClose={onClose}>
-      {error ? <Notice tone="error">{error.message}</Notice> : null}
-      <p className="dialog-text">{c.logo_document_id ? <PrivateImage path={`/company-profiles/${c.id}/logo`} version={c.logo_document_id} alt={`Logo of ${c.name}`} /> : 'No logo yet.'}</p>
-      <p className="hint">{LOGO_HINT}</p>
-      <div className="actions">
-        {c.logo_document_id ? (
-          <button type="button" className="btn danger" disabled={busy} onClick={() => void run(async () => onDone((await api.del(`/company-profiles/${c.id}/logo`)).message))}>
-            Remove logo
-          </button>
-        ) : null}
-        <UploadButton path={`/company-profiles/${c.id}/logo`} accept=".png,.jpg,.jpeg" maxMb={2} done="Logo saved" onDone={reload} className="btn">
-          {c.logo_document_id ? 'Change logo' : 'Add logo'}
-        </UploadButton>
-      </div>
-    </Modal>
   );
 }
 
@@ -335,8 +299,6 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
     ...x,
     upcoming_window_days: String(x.upcoming_window_days),
     payment_terms_days: String(x.payment_terms_days),
-    invoice_quantity_default: x.invoice_quantity_default as string,
-    po_quantity_basis: x.po_quantity_basis as string,
     invoice_sac_code: x.invoice_sac_code ?? '',
     invoice_terms: x.invoice_terms ?? '',
     invoice_footer: x.invoice_footer ?? '',
@@ -392,18 +354,9 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
           ) : null
         }
       >
-        <h3 style={{ marginTop: 0 }}>Milestones and quantities</h3>
+        <h3 style={{ marginTop: 0 }}>Milestones</h3>
         <div className="form-grid">
           <TextField form={form} name="upcoming_window_days" label="Upcoming from (days before the expected date)" inputMode="numeric" required disabled={!may} />
-          <SelectField form={form} name="invoice_quantity_default" label="First invoice quantity" disabled={!may} options={[{ value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }, { value: 'ORIGINAL', label: 'The batch quantity' }]} />
-          <SelectField form={form} name="po_quantity_basis" label="A purchase order is valued on" disabled={!may} options={[{ value: 'ORIGINAL', label: 'The batch quantity' }, { value: 'APPROVED_ELSE_ORIGINAL', label: 'Approved candidates, else the batch quantity' }]} />
-          <CheckField form={form} name="invoice_needs_verification" label="An invoice waits until the verifications of its milestone are approved" disabled={!may} hint="Off: Generate invoice is on as soon as the Annexure's own condition is met, such as its day. A placement milestone always needs its placement figures." />
-          <CheckField form={form} name="invoice_references_required" label="An invoice is issued only with its Engagement Order and Batch-wise Order (number and date)" disabled={!may} hint="On: Generate invoice asks for what is empty, and an automatic invoice waits with a notification saying what is missing. Off: an empty reference is printed empty." />
-          <CheckField form={form} name="verification_self_approval" label="Who submitted a verification may also approve it" disabled={!may} wide={false} />
-        </div>
-        <h3>Started courses</h3>
-        <div className="form-grid">
-          <CheckField form={form} name="configure_each_batch" label="Each started batch is configured on its own" disabled={!may} hint="On: a batch started in IPP waits in Started Courses until someone presses Save and start for it; the Annexure and fee of its course are filled in. Off: once a course has a fee, its later batches start by themselves." />
         </div>
         <h3>Invoices</h3>
         <div className="form-grid">
@@ -418,56 +371,11 @@ function RulesForm({ s, put }: { s: Settings; put: (s: Settings) => void }) {
         </div>
         <h3>Payments</h3>
         <div className="form-grid">
-          <TextField form={form} name="payment_number_format" label="Payment number format" required disabled={!may} maxLength={60} />
-          <CheckField form={form} name="payment_allow_overpayment" label="A payment may be more than what is outstanding" disabled={!may} wide={false} />
           <Field label="Payment modes" required error={form.errors.payment_modes} hint="One on each line." wide>
             {(a) => <textarea {...a} className="inp" rows={7} value={form.values.payment_modes} disabled={!may} onChange={(e) => form.set('payment_modes', e.target.value)} />}
           </Field>
         </div>
       </FormBox>
-    </Card>
-  );
-}
-
-/* ── Background jobs ───────────────────────────────────────────────────────────────────────────────────────────────── */
-const every = (m: number) => (m === 1 ? 'Every minute' : m === 60 ? 'Every hour' : m % 60 ? `Every ${m} minutes` : `Every ${m / 60} hours`);
-function Jobs() {
-  const can = useCan();
-  const toast = useToast();
-  const list = useLoad<JobRow[]>('/jobs');
-  const { busy, error, run } = useAction();
-  return (
-    <Card title="Background jobs" sub="They run by themselves; run one by hand when something must be up to date now." flush>
-      {error ? <Notice tone="error">{error.message}</Notice> : null}
-      <Ready of={list}>
-        {(rows) => (
-          <Table
-            caption="Background jobs"
-            rows={rows}
-            rowKey={(j) => j.key}
-            empty="There are no background jobs."
-            columns={[
-              { key: 'label', label: 'Job', cell: (j) => j.label },
-              { key: 'every', label: 'Runs', cell: (j) => every(j.every_minutes) },
-              { key: 'last', label: 'Last run', nowrap: true, cell: (j) => dateTime(j.last_run?.started_at) },
-              { key: 'status', label: 'Result', cell: (j) => (<><Badge status={j.last_run?.status} />{j.last_run?.error ? <small>{j.last_run.error}</small> : null}</>) },
-              ...(can('settings.configure')
-                ? [
-                    {
-                      key: 'act',
-                      label: 'Actions',
-                      cell: (j: JobRow) => (
-                        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void run(async () => { toast((await api.post(`/jobs/${j.key}/run`)).message || `${label(j.key)} ran`); list.reload(); })}>
-                          Run now
-                        </button>
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-      </Ready>
     </Card>
   );
 }

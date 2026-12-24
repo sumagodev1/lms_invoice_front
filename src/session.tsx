@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { api, ApiError, setUnauthorizedHandler, token } from './api';
+import { api, ApiError, sayGoodbye, setUnauthorizedHandler, token } from './api';
 import { useTitle } from './hooks';
 import type { Permission, Profile } from './types';
 
@@ -72,6 +72,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(u);
   }, []);
   const signOut = useCallback(() => {
+    sayGoodbye();
     token.clear();
     setEnded(false);
     setLeft(true);
@@ -104,7 +105,7 @@ const HOME: [Permission, string][] = [
   ['reports.view', '/reports'],
   ['masters.view', '/masters/programs'],
   ['financial_config.view', '/config/financials'],
-  ['milestone_config.view', '/config/milestones'],
+  ['milestone_config.view', '/config/annexures'],
   ['annexure_config.view', '/config/annexures'],
   ['po_templates.view', '/po-templates'],
   ['api_config.view', '/config/api'],

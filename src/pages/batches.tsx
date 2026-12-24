@@ -104,7 +104,7 @@ export function BatchList() {
 
 /* ── One batch ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 type Dialog = { is: 'approve' | 'cancel' | 'delete' | 'change' } | { is: 'mark' | 'unmark'; m: BatchMilestone } | { is: 'accept' | 'dismiss'; c: Conflict };
-const TABS = { overview: 'Overview', verifications: 'Verifications', orders: 'Purchase orders', history: 'History' } as const;
+const TABS = { overview: 'Overview', verifications: 'Placement', orders: 'Purchase orders', history: 'History' } as const;
 type Tab = keyof typeof TABS;
 
 export function BatchPage() {
@@ -344,7 +344,7 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
             ['End date', `${date(b.end_date)}${b.end_from && !b.external_ended_at ? ` (planned: not ended in ${b.end_from} yet)` : own('end_date')}`],
             ['Client (Bill To)', b.client_name ?? 'The default client'],
             ['Client PO number', b.client_po_number],
-            ['Client PO line item', b.client_po_line_item],
+            b.client_po_line_item ? ['Client PO line item', b.client_po_line_item] : null,
             ['Client PO date', b.client_po_date ? date(b.client_po_date) : null],
             ['Engagement Order', b.engagement_order ?? 'The one of the client'],
             ['Source', b.source === 'API' ? `API (${b.external_code ?? `id ${b.external_id}`})` : 'Entered by hand'],
@@ -412,7 +412,7 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
               ['Course fee per student', `${inr(f.fee_per_student)} ${f.fee_includes_gst ? 'including GST' : 'excluding GST'}`],
               ['Pricing', `${label(f.pricing_method)}${f.billing_units ? `, ${f.billing_units} units` : ''}`],
               ['GST', f.tax_treatment === 'TAXABLE' ? pct(f.gst_rate) : label(f.tax_treatment)],
-              ['Bid reference', f.bid_reference],
+              f.bid_reference ? ['Bid reference', f.bid_reference] : null,
               ['Milestone configuration', `${b.snapshot.terms.milestone_set.name}, version ${b.snapshot.terms.milestone_set.version}`],
               b.snapshot.reason ? ['Reason of the revision', b.snapshot.reason] : null,
             ]}
@@ -535,11 +535,9 @@ const EMPTY = {
   annexure_type_id: '',
   centre_id: '',
   client_po_number: '',
-  client_po_line_item: '',
   client_po_date: '',
   engagement_order: '',
   client_id: '',
-  remarks: '',
   reason: '',
 };
 type Values = typeof EMPTY;
@@ -638,11 +636,9 @@ function BatchForm({ batch }: { batch?: Batch }) {
       annexure_type_id: v.annexure_type_id || undefined,
       centre_id: v.centre_id || null,
       client_po_number: orNull(v.client_po_number),
-      client_po_line_item: orNull(v.client_po_line_item),
       client_po_date: v.client_po_date || null,
       engagement_order: orNull(v.engagement_order),
       client_id: v.client_id || null,
-      remarks: orNull(v.remarks),
     };
     await run(async () => {
       try {
@@ -686,11 +682,9 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <TextField form={form} name="start_date" label="Start date" type="date" required />
           <TextField form={form} name="end_date" label="End date" type="date" required hint={batch?.end_from ? (batch.external_ended_at ? `The batch ended in ${batch.end_from}.` : `The planned day. When the batch ends in ${batch.end_from}, the real one comes here by itself.`) : undefined} />
           <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
-          <TextField form={form} name="client_po_line_item" label="Client PO line item" maxLength={20} />
           <TextField form={form} name="client_po_date" label="Client PO date" type="date" hint="Printed with the order number: 6500000000 dated 02/12/2026." />
           <TextField form={form} name="engagement_order" label="Engagement Order" required wide maxLength={200} hint={orderHint(batch?.engagement_order ?? null, v.engagement_order, suggested ?? null)} />
           <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />
-          <TextField form={form} name="remarks" label="Remarks" wide rows={3} maxLength={2000} />
           {approved ? <TextField form={form} name="reason" label="Reason for the change" wide rows={2} required maxLength={1000} /> : null}
         </div>
       </FormBox>

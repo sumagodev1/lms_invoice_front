@@ -251,6 +251,18 @@ export function ReasonDialog({ title, text, label = 'Reason', field = 'reason', 
   );
 }
 
+/* Why something cannot be deleted, and what to do instead. */
+export const CannotDelete = ({ name, onClose, children }: { name: string; onClose: () => void; children: ReactNode }) => (
+  <Modal title={`${name} cannot be deleted`} onClose={onClose} alert>
+    <div className="dialog-text">{children}</div>
+    <div className="actions">
+      <button type="button" className="btn" onClick={onClose} data-autofocus>
+        Close
+      </button>
+    </div>
+  </Modal>
+);
+
 /* A yes / no question. */
 export function ConfirmDialog({ title, children, yes, danger, ready = true, onClose, save }: { title: string; children: ReactNode; yes: string; danger?: boolean; ready?: boolean; onClose: () => void; save: () => Promise<unknown> }) {
   const action = useAction();

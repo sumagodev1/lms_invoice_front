@@ -42,8 +42,7 @@ const NAV: { title: string; items: Item[] }[] = [
     items: [
       { to: '/masters/programs', label: 'Courses and Centres', icon: 'masters', any: ['masters.view'], also: ['/masters'] },
       { to: '/config/financials', label: 'Course Fees and GST', icon: 'rupee', any: ['financial_config.view'] },
-      { to: '/config/milestones', label: 'Milestones', icon: 'milestone', any: ['milestone_config.view', 'financial_config.view'] },
-      { to: '/config/annexures', label: 'Annexure Types', icon: 'annexure', any: ['annexure_config.view'] },
+      { to: '/config/annexures', label: 'Annexure Types', icon: 'annexure', any: ['annexure_config.view', 'milestone_config.view', 'financial_config.view'], also: ['/config/milestones'] },
       { to: '/po-templates', label: 'PO Templates', icon: 'template', any: ['po_templates.view'] },
       { to: '/config/api', label: 'Batch API', icon: 'link', any: ['api_config.view'] },
       { to: '/settings', label: 'Company and Settings', icon: 'settings', any: ['settings.view'] },

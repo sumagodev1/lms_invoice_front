@@ -24,8 +24,7 @@ const num = (v: string | null) => (v ?? '').replace(/\.0+$/, '');
 export function NewAnnexure({ others, onClose }: { others: AnnexureType[]; onClose: () => void }) {
   const go = useNavigate();
   const toast = useToast();
-  const form = useForm({ name: `Annexure ${others.length + 1}`, description: '', copy_from: '' });
-  const v = form.values;
+  const form = useForm({ name: `Annexure ${others.length + 1}` });
   return (
     <FormDialog
       title="New Annexure"
@@ -33,15 +32,13 @@ export function NewAnnexure({ others, onClose }: { others: AnnexureType[]; onClo
       saveLabel="Add Annexure"
       onClose={onClose}
       save={async () => {
-        const r = await api.post<AnnexureType>('/annexure-types', { name: v.name, description: orNull(v.description), copy_from: v.copy_from || undefined });
+        const r = await api.post<AnnexureType>('/annexure-types', { name: form.values.name });
         toast(`${r.message}. Set its payment terms next.`);
         go(`/config/annexures/${r.data.id}`);
       }}
     >
       <div className="form-grid">
-        <TextField form={form} name="name" label="Name" required maxLength={80} />
-        <SelectField form={form} name="copy_from" label="Start from" empty="Nothing, I set everything myself" options={others.map((a) => ({ value: a.id, label: `A copy of ${a.name}` }))} hint="A copy takes the rules, the wording and the payment terms, as a draft you can change." />
-        <TextField form={form} name="description" label="Description" wide rows={2} maxLength={1000} />
+        <TextField form={form} name="name" label="Name" required wide maxLength={80} />
       </div>
     </FormDialog>
   );

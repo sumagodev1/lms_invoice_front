@@ -4,9 +4,9 @@ export type Permission =
   | `management_dashboard.${'view' | 'view_summary' | 'view_batches' | 'view_programs' | 'view_payments' | 'view_quantities' | 'view_receivables' | 'view_outstanding' | 'export'}`
   | `batches.${'view' | 'create' | 'edit' | 'delete' | 'approve' | 'cancel' | 'view_history'}`
   | `masters.${'view' | 'create' | 'edit' | 'delete'}`
-  | `financial_config.${'view' | 'configure' | 'activate' | 'view_history'}`
-  | `annexure_config.${'view' | 'configure'}`
-  | `milestone_config.${'view' | 'configure' | 'activate' | 'view_history'}`
+  | `financial_config.${'view' | 'configure' | 'activate'}`
+  | `annexure_config.${'view' | 'configure' | 'delete'}`
+  | `milestone_config.${'view' | 'configure' | 'activate'}`
   | `verifications.${'view' | 'create' | 'approve' | 'reject' | 'mark_not_eligible'}`
   | `po_templates.${'view' | 'configure' | 'activate' | 'view_history'}`
   | `purchase_orders.${'view' | 'generate' | 'download' | 'cancel'}`
@@ -48,8 +48,6 @@ export interface User {
   role_is_super: boolean;
   is_active: boolean;
   last_login_at: string | null;
-  grants: string[];
-  denials: string[];
 }
 export interface AuditRow {
   id: number;
@@ -125,6 +123,8 @@ export interface AnnexureType {
   ready_milestones: number;
   active_milestone_sets: number;
   batches: number;
+  /* Why it cannot be deleted; null: it can. */
+  delete_problem: string | null;
 }
 
 /* A batch that waits for something before its invoicing starts. */
@@ -156,8 +156,6 @@ export interface LobbyBatch {
   /* What Configure fills in when the batch has none, and from where. */
   suggested_engagement_order: string | null;
   suggested_from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null;
-  /* Each started batch is configured on its own (setting configure_each_batch); false = once for its course. */
-  each_batch: boolean;
   configured:
     | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
         revision: number;
@@ -258,8 +256,8 @@ export interface FinancialConfig {
 export type MilestoneStatus = 'NOT_DUE' | 'UPCOMING' | 'DUE' | 'GENERATED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'NOT_ELIGIBLE' | 'CANCELLED';
 export interface BatchMilestone extends MilestoneItem {
   id: string;
-  /* Those its Annexure always needs for the type, plus those its configuration adds. */
-  needed_verifications: string[];
+  /* It waits for the approved placement of its batch. */
+  needs_placement: boolean;
   expected_date: string | null;
   invoice_quantity: number;
   invoice_quantity_source: string;
@@ -376,6 +374,7 @@ export interface StoredDocument {
 export interface Verification {
   id: string;
   batch_id: string;
+  /* PLACEMENT; other kinds were recorded before only the placement was verified. */
   kind: string;
   status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
   event_date: string;
@@ -592,7 +591,7 @@ export interface MilestoneDetails {
     can_generate: boolean;
     blockers: string[];
     not_eligible_reason: string | null;
-    required_verifications: string[];
+    needs_placement: boolean;
     placement_threshold: string | null;
   };
   batch: { id: string; name: string; status: string; start_date: string; end_date: string; client_po_number: string | null };
@@ -608,7 +607,7 @@ export interface MilestoneDetails {
   invoice: Invoice | null;
   payments: Payment[];
   invoices: Invoice[];
-  approvals: { id: string; kind: string; status: string; event_date: string; submitted_at: string; submitted_by_name: string; decided_at: string | null; decided_by_name: string | null; decision_reason: string | null; placement_percentage: string | null }[];
+  approvals: { id: string; status: string; event_date: string; submitted_at: string; submitted_by_name: string; decided_at: string | null; decided_by_name: string | null; decision_reason: string | null; placement_percentage: string | null }[];
   quantity_history: QuantityChange[];
 }
 export interface InvoiceReferences {
@@ -619,8 +618,6 @@ export interface InvoiceReferences {
   client_po_number: string | null;
   client_po_date: string | null;
   purchase_order: { number: string; date: string } | null;
-  /* None of them may be empty when the invoice is issued. */
-  required: boolean;
 }
 
 export interface QuantityPreview {
@@ -703,7 +700,8 @@ export interface PoTemplateVersion extends PoContent {
   purchase_orders: number;
 }
 
-export interface CompanyProfile {
+/* The company: the seller on tax invoices. */
+export interface Company {
   id: string;
   name: string;
   address: string;
@@ -722,8 +720,6 @@ export interface CompanyProfile {
   signatory_name: string | null;
   signatory_designation: string | null;
   logo_document_id: string | null;
-  is_default: boolean;
-  is_active: boolean;
 }
 export interface Client {
   id: string;
@@ -742,10 +738,6 @@ export interface Client {
 export interface Settings {
   upcoming_window_days: number;
   payment_terms_days: number;
-  invoice_quantity_default: 'APPROVED_ELSE_ORIGINAL' | 'ORIGINAL';
-  invoice_needs_verification: boolean;
-  verification_self_approval: boolean;
-  po_quantity_basis: 'ORIGINAL' | 'APPROVED_ELSE_ORIGINAL';
   invoice_number_format: string;
   invoice_sac_code: string | null;
   invoice_terms: string | null;
@@ -753,17 +745,7 @@ export interface Settings {
   invoice_programme: string;
   invoice_basis: string | null;
   invoice_declaration: string | null;
-  payment_number_format: string;
   payment_modes: string[];
-  payment_allow_overpayment: boolean;
-  configure_each_batch: boolean;
-  invoice_references_required: boolean;
-}
-export interface JobRow {
-  key: string;
-  label: string;
-  every_minutes: number;
-  last_run: { started_at: string; finished_at: string | null; status: string; error: string | null } | null;
 }
 export interface ApiConfig {
   id: string;

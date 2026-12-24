@@ -354,7 +354,6 @@ a.tile:hover { border-color: var(--brand-500); }
 .money-sum td { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .money-sum td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .money-sum tr.sum td { border-bottom: 0; font-weight: 700; color: var(--brand-800); }
-.logo-thumb { display: block; max-width: 96px; max-height: 36px; }
 .logo-field { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .logo-preview { max-width: 200px; max-height: 80px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface); }
 .item-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }

@@ -19,11 +19,13 @@ interface Versioned {
  * The life of a versioned configuration (fees, milestones): a draft is changed freely and activated; an active version is
  * never changed, only copied to a new draft or deactivated with a reason. Batches keep the terms they started with.
  */
-export function VersionActions({ c, base, list, may, dirty, blocked, reload }: {
+export function VersionActions({ c, base, list, back = list, may, dirty, blocked, reload }: {
   c: Versioned;
   base: '/financial-configs' | '/milestone-configs';
   /* The page of the list, and of one configuration under it. */
   list: string;
+  /* Where a deleted draft leads, when that is not the list. */
+  back?: string;
   may: { configure: boolean; activate: boolean };
   dirty: boolean;
   /* Why it cannot be activated yet. */
@@ -95,7 +97,7 @@ export function VersionActions({ c, base, list, may, dirty, blocked, reload }: {
           onClose={close}
           save={async () => {
             toast((await api.del(`${base}/${c.id}`)).message);
-            go(list, { replace: true });
+            go(back, { replace: true });
           }}
         >
           <p>It was never in force, so no batch uses it. It cannot be brought back.</p>

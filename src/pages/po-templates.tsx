@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { PdfDialog, PrivateImage, UploadButton } from '../components/files';
 import { Pick } from '../components/filters';
-import { CheckField, ConfirmDialog, FormBox, FormDialog, orNull, ReasonDialog, SelectField, TextField, useForm, type Form } from '../components/form';
+import { CannotDelete, CheckField, ConfirmDialog, FormBox, FormDialog, orNull, ReasonDialog, SelectField, TextField, useForm, type Form } from '../components/form';
 import { HistoryTable } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Notice, PageHead, Ready, useToast } from '../components/ui';
@@ -17,7 +17,10 @@ const scopeOf = (t: { annexure_name: string | null; program_name: string | null 
 /* ── Templates (PRD §11.1–11.4) ────────────────────────────────────────────────────────────────────────────────────── */
 export function TemplateList() {
   const can = useCan();
+  const toast = useToast();
   const list = useLoad<PoTemplate[]>('/po-templates');
+  const [remove, setRemove] = useState<PoTemplate | null>(null);
+  const close = () => setRemove(null);
   return (
     <>
       <PageHead
@@ -31,6 +34,15 @@ export function TemplateList() {
           ) : null
         }
       />
+      {remove && !remove.active_version ? <RemoveDialog t={remove} onClose={close} onDone={(m) => { toast(m); list.reload(); }} /> : null}
+      {remove?.active_version ? (
+        <CannotDelete name={remove.name} onClose={close}>
+          <p>Version {remove.active_version.version} is active, so new purchase orders use it.</p>
+          <p>
+            Deactivate <Link to={`/po-template-versions/${remove.active_version.id}`}>version {remove.active_version.version}</Link> first, then delete the template.
+          </p>
+        </CannotDelete>
+      ) : null}
       <Ready of={list}>
         {(rows) => (
           <Table
@@ -44,6 +56,22 @@ export function TemplateList() {
               { key: 'active', label: 'Active version', cell: (t) => (t.active_version ? (<>Version {t.active_version.version}<small>since {dateTime(t.active_version.activated_at)}</small></>) : <Badge status="DRAFT">None active</Badge>) },
               { key: 'latest', label: 'Versions', num: true, cell: (t) => count(t.latest_version) },
               { key: 'orders', label: 'POs made', num: true, cell: (t) => count(t.purchase_orders) },
+              {
+                key: 'act',
+                label: 'Actions',
+                cell: (t) => (
+                  <div className="row-actions">
+                    <Link className="btn ghost sm" to={`/po-templates/${t.id}`} aria-label={`${can('po_templates.configure') ? 'Edit' : 'View'} ${t.name}`}>
+                      {can('po_templates.configure') ? 'Edit' : 'View'}
+                    </Link>
+                    {can('po_templates.configure') ? (
+                      <button type="button" className="btn danger sm" onClick={() => setRemove(t)} aria-label={`Delete ${t.name}`}>
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
+                ),
+              },
             ]}
           />
         )}
@@ -81,7 +109,7 @@ export function TemplatePage() {
                 <>
                   {!t.active_version ? (
                     <button type="button" className="btn danger" onClick={() => setDialog('remove')}>
-                      Remove
+                      Delete
                     </button>
                   ) : null}
                   <button type="button" className="btn ghost" onClick={() => setDialog('rename')}>
@@ -104,7 +132,6 @@ export function TemplatePage() {
               empty="No versions."
               columns={[
                 { key: 'version', label: 'Version', cell: (v) => <Link to={`/po-template-versions/${v.id}`}>Version {v.version}</Link> },
-                { key: 'title', label: 'Title', cell: (v) => v.title },
                 { key: 'format', label: 'Number format', cell: (v) => v.number_format },
                 { key: 'status', label: 'Status', cell: (v) => <Badge status={v.status} /> },
                 { key: 'activated', label: 'Activated', cell: (v) => (v.activated_at ? `${dateTime(v.activated_at)} by ${v.activated_by_name}` : '–') },
@@ -142,14 +169,11 @@ export function TemplatePage() {
             />
           ) : null}
           {dialog === 'remove' ? (
-            <ReasonDialog
-              title={`Remove ${t.name}`}
-              text="The template leaves the list. The purchase orders made with it keep it."
-              saveLabel="Remove template"
-              danger
+            <RemoveDialog
+              t={t}
               onClose={() => setDialog(null)}
-              save={async (reason) => {
-                toast((await api.del(`/po-templates/${t.id}`, { reason })).message);
+              onDone={(m) => {
+                toast(m);
                 go('/po-templates', { replace: true });
               }}
             />
@@ -160,13 +184,23 @@ export function TemplatePage() {
   );
 }
 
+const RemoveDialog = ({ t, onClose, onDone }: { t: PoTemplate; onClose: () => void; onDone: (m: string) => void }) => (
+  <ReasonDialog
+    title={`Delete ${t.name}`}
+    text="The template leaves the list. The purchase orders made with it keep it."
+    saveLabel="Delete template"
+    danger
+    onClose={onClose}
+    save={async (reason) => onDone((await api.del(`/po-templates/${t.id}`, { reason })).message)}
+  />
+);
+
 function RenameDialog({ t, onClose, onDone }: { t: PoTemplateFull; onClose: () => void; onDone: (m: string) => void }) {
-  const form = useForm({ name: t.name, description: t.description ?? '' });
+  const form = useForm({ name: t.name });
   return (
-    <FormDialog title="Rename the template" form={form} onClose={onClose} save={async () => onDone((await api.patch(`/po-templates/${t.id}`, { name: form.values.name, description: orNull(form.values.description) })).message)}>
+    <FormDialog title="Rename the template" form={form} onClose={onClose} save={async () => onDone((await api.patch(`/po-templates/${t.id}`, { name: form.values.name })).message)}>
       <div className="form-grid">
         <TextField form={form} name="name" label="Template name" required wide maxLength={120} />
-        <TextField form={form} name="description" label="Description" wide rows={3} maxLength={1000} />
       </div>
     </FormDialog>
   );
@@ -210,17 +244,20 @@ const toBody = (v: ContentForm): PoContent => ({ ...(Object.fromEntries(CONTENT_
 function ContentFields<T extends ContentForm>({ form, disabled }: { form: Form<T>; disabled?: boolean }) {
   const f = form as unknown as Form<ContentForm>;
   const chosen = f.values.batch_fields;
+  /* Not asked for any more; what a version already prints beyond the usual stays visible, so it can still be changed. */
+  const [first] = useState(f.values);
+  const has = (k: keyof ContentForm) => first[k] !== EMPTY[k];
   const toggle = (key: string) => f.set('batch_fields', chosen.includes(key) ? chosen.filter((k) => k !== key) : FIELDS.map(([k]) => k).filter((k) => k === key || chosen.includes(k)));
   return (
     <>
       <h3>Heading and company</h3>
       <div className="form-grid">
-        <TextField form={f} name="title" label="Title" required disabled={disabled} maxLength={60} />
+        {has('title') ? <TextField form={f} name="title" label="Title" required disabled={disabled} maxLength={60} /> : null}
         <TextField form={f} name="number_format" label="PO number format" required disabled={disabled} maxLength={60} hint="{FY} financial year, {YYYY} {YY} {MM} date, {SEQ:4} the counter with 4 digits." />
         <TextField form={f} name="company_name" label="Company name" required disabled={disabled} maxLength={200} />
         <TextField form={f} name="company_gstin" label="Company GSTIN" upper disabled={disabled} maxLength={15} />
         <TextField form={f} name="company_address" label="Company address" required rows={3} wide disabled={disabled} maxLength={600} />
-        <TextField form={f} name="company_contact" label="Company contact" wide disabled={disabled} maxLength={300} hint="Phone, email or website, printed under the address." />
+        {has('company_contact') ? <TextField form={f} name="company_contact" label="Company contact" wide disabled={disabled} maxLength={300} hint="Phone, email or website, printed under the address." /> : null}
       </div>
       <h3>Addressed to</h3>
       <div className="form-grid">
@@ -230,7 +267,7 @@ function ContentFields<T extends ContentForm>({ form, disabled }: { form: Form<T
       </div>
       <h3>Content</h3>
       <div className="form-grid">
-        <TextField form={f} name="intro_text" label="Introduction" rows={3} wide disabled={disabled} maxLength={2000} />
+        {has('intro_text') ? <TextField form={f} name="intro_text" label="Introduction" rows={3} wide disabled={disabled} maxLength={2000} /> : null}
         <fieldset className="wide" disabled={disabled}>
           <legend>Batch details to print</legend>
           <div className="checks">
@@ -244,15 +281,14 @@ function ContentFields<T extends ContentForm>({ form, disabled }: { form: Form<T
         </fieldset>
         <CheckField form={f} name="show_financial_details" label="Print the fee and the amounts" disabled={disabled} />
         <CheckField form={f} name="show_gst" label="Print GST" disabled={disabled} />
-        <CheckField form={f} name="show_milestone_schedule" label="Print the milestone schedule" disabled={disabled} />
+        {has('show_milestone_schedule') ? <CheckField form={f} name="show_milestone_schedule" label="Print the milestone schedule" disabled={disabled} /> : null}
         <TextField form={f} name="terms_and_conditions" label="Terms and conditions" rows={7} wide disabled={disabled} maxLength={6000} />
       </div>
-      <h3>Signature and footer</h3>
+      <h3>Signature</h3>
       <div className="form-grid">
         <TextField form={f} name="signatory_name" label="Signatory name" disabled={disabled} maxLength={120} />
         <TextField form={f} name="signatory_designation" label="Signatory designation" disabled={disabled} maxLength={120} />
-        <TextField form={f} name="footer_text" label="Footer" wide disabled={disabled} maxLength={500} />
-        <TextField form={f} name="notes" label="Notes for the team" rows={2} wide disabled={disabled} maxLength={2000} hint="Not printed." />
+        {has('footer_text') ? <TextField form={f} name="footer_text" label="Footer" wide disabled={disabled} maxLength={500} /> : null}
       </div>
     </>
   );
@@ -263,7 +299,7 @@ export function TemplateNew() {
   const toast = useToast();
   const annexures = useLoad<AnnexureType[]>(useCan()('annexure_config.view', 'batches.view', 'financial_config.view', 'milestone_config.view') ? '/annexure-types' : null);
   const programs = useLoad<Program[]>(useCan()('masters.view', 'batches.view', 'financial_config.view') ? '/programs' : null);
-  const form = useForm({ code: '', name: '', description: '', annexure_type_id: '', program_id: '', ...EMPTY });
+  const form = useForm({ code: '', name: '', annexure_type_id: '', program_id: '', ...EMPTY });
   const { busy, error, run } = useAction();
   const save = () =>
     run(async () => {
@@ -272,7 +308,6 @@ export function TemplateNew() {
         const r = await api.post<PoTemplateFull>('/po-templates', {
           code: v.code,
           name: v.name,
-          description: orNull(v.description),
           annexure_type_id: v.annexure_type_id || null,
           program_id: v.program_id || null,
           content: toBody(v),
@@ -306,9 +341,8 @@ export function TemplateNew() {
           <div className="form-grid">
             <TextField form={form} name="name" label="Template name" required maxLength={120} />
             <TextField form={form} name="code" label="Code" required upper maxLength={30} hint="Letters, digits, - or _. It never changes." />
-            <SelectField form={form} name="annexure_type_id" label="For Annexure" empty="Both Annexures" options={(annexures.data ?? []).map((a) => ({ value: a.id, label: a.name }))} />
+            <SelectField form={form} name="annexure_type_id" label="For Annexure" empty="Every Annexure" options={(annexures.data ?? []).map((a) => ({ value: a.id, label: a.name }))} />
             <SelectField form={form} name="program_id" label="For program" empty="Every program" options={(programs.data ?? []).map((p) => ({ value: p.id, label: p.name }))} />
-            <TextField form={form} name="description" label="Description" wide rows={2} maxLength={1000} />
           </div>
           <ContentFields form={form} />
         </FormBox>

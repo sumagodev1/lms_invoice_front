@@ -6,7 +6,7 @@ import { useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
 import { useCan } from '../session';
 import type { AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
-import { CheckField, FormDialog, orNull, SelectField, TextField, useForm } from './form';
+import { CheckField, FormDialog, SelectField, TextField, useForm } from './form';
 import { Table } from './table';
 import { Modal, Notice, Ready } from './ui';
 
@@ -106,9 +106,9 @@ export function ChangeConfiguration({ id, onClose, done }: { id: string; onClose
 
 /* 20000, 20000.0 and 20000.00 are the same amount. */
 const plain = (v: string) => (v.includes('.') ? v.trim().replace(/0+$/, '').replace(/\.$/, '') : v.trim());
-const NO_FEE = { fee_per_student: '', gst: 'TAXABLE', gst_rate: '', fee_includes_gst: false, bid_reference: '' };
+const NO_FEE = { fee_per_student: '', gst: 'TAXABLE', gst_rate: '', fee_includes_gst: false };
 const feeValues = (f: FinancialConfig | undefined) =>
-  f ? { fee_per_student: f.fee_per_student, gst: f.tax_treatment as string, gst_rate: f.tax_treatment === 'TAXABLE' ? f.gst_rate : '', fee_includes_gst: f.fee_includes_gst, bid_reference: f.bid_reference ?? '' } : NO_FEE;
+  f ? { fee_per_student: f.fee_per_student, gst: f.tax_treatment as string, gst_rate: f.tax_treatment === 'TAXABLE' ? f.gst_rate : '', fee_includes_gst: f.fee_includes_gst } : NO_FEE;
 
 function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfig[]; onClose: () => void; done: (message: string) => void }) {
   const can = useCan();
@@ -124,7 +124,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   const now = inForce(v.annexure_type_id);
   const is = feeValues(now);
   const newFee =
-    !now || plain(v.fee_per_student) !== plain(is.fee_per_student) || v.gst !== is.gst || (taxable && (plain(v.gst_rate) !== plain(is.gst_rate) || v.fee_includes_gst !== is.fee_includes_gst)) || v.bid_reference.trim() !== is.bid_reference;
+    !now || plain(v.fee_per_student) !== plain(is.fee_per_student) || v.gst !== is.gst || (taxable && (plain(v.gst_rate) !== plain(is.gst_rate) || v.fee_includes_gst !== is.fee_includes_gst));
   const other = v.annexure_type_id !== b.annexure_type_id;
   const name = annexures.data?.find((a) => a.id === v.annexure_type_id)?.name ?? b.annexure_name ?? 'this Annexure';
   const was = b.snapshot!.terms.financial;
@@ -134,7 +134,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
         reason: v.reason,
         ...(other ? { annexure_type_id: v.annexure_type_id } : {}),
         ...(newFee
-          ? { fee: { fee_per_student: v.fee_per_student.trim(), tax_treatment: v.gst, gst_rate: taxable ? v.gst_rate.trim() : '0', fee_includes_gst: taxable && v.fee_includes_gst, bid_reference: orNull(v.bid_reference) } }
+          ? { fee: { fee_per_student: v.fee_per_student.trim(), tax_treatment: v.gst, gst_rate: taxable ? v.gst_rate.trim() : '0', fee_includes_gst: taxable && v.fee_includes_gst } }
           : {}),
       });
       done(r.message);
@@ -176,7 +176,6 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
         <TextField form={form} name="fee_per_student" label="Course fee per student (₹)" required disabled={!mayFee} inputMode="decimal" maxLength={15} hint={now && now.pricing_method !== 'PER_CANDIDATE' ? `Charged ${unit(now)}.` : undefined} />
         <SelectField form={form} name="gst" label="GST treatment" required disabled={!mayFee} options={[{ value: 'TAXABLE', label: 'Taxable' }, { value: 'EXEMPT', label: 'Exempt' }, { value: 'NOT_APPLICABLE', label: 'Not applicable' }]} />
         {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required disabled={!mayFee} inputMode="decimal" maxLength={6} /> : null}
-        <TextField form={form} name="bid_reference" label="Bid reference" disabled={!mayFee} maxLength={200} />
         {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" disabled={!mayFee} /> : null}
       </div>
       <div style={{ marginTop: 14 }}>

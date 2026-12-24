@@ -60,11 +60,13 @@ describe('signing in and out', () => {
   });
 
   it('whoever signs in after a sign-out starts on their own first page', async () => {
-    serve({ 'GET /auth/me': { data: payer }, 'POST /auth/login': { data: { token: 't2', user: office } } });
+    const calls = serve({ 'GET /auth/me': { data: payer }, 'POST /auth/login': { data: { token: 't2', user: office } }, 'POST /auth/logout': { message: 'Signed out' } });
     token.set('t1');
     open('/payments');
     await userEvent.click(await screen.findByRole('button', { name: /Sign out/ }));
     expect(token.get()).toBeNull();
+    /* The server is told, for the audit log. */
+    expect(calls.filter((c) => c.path === '/auth/logout').map((c) => c.auth)).toEqual(['Bearer t1']);
     expect(screen.queryByText(/session has ended/)).not.toBeInTheDocument();
     await signIn('ravi@example.test');
     expect(await screen.findByRole('heading', { name: 'Batch Management', level: 1 })).toBeInTheDocument();
