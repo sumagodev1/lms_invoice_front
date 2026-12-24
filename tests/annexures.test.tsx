@@ -14,7 +14,7 @@ const rules = {
 };
 const annexure = (change: object = {}) => ({
   id: 'a2', code: 'ANNEXURE_2', name: 'Annexure 2', description: null, workflow: 'ANNEXURE_2', is_active: true, rules, invoice_description: '{COURSE} – Batch {BATCH} – {MILESTONE}', active_milestone_sets: 1, batches: 3,
-  auto_invoice: false, invoice_mail_to: [], reminder_days: 7, ready_milestones: 0, delete_problem: null, ...change,
+  delete_problem: null, ...change,
 });
 const item = (sequence: number, name: string, percentage: string, eligibility_type: string, over: object = {}) => ({
   sequence, code: `M${sequence}`, name, percentage, description: null, eligibility_type, eligibility_condition: 'As agreed', date_method: 'END_DATE', date_value: null, fixed_date: null,
@@ -130,23 +130,6 @@ describe('the schedule of an Annexure', () => {
     await userEvent.selectOptions(second.getByLabelText(/^When/), 'DAYS_FROM_END');
     await userEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
     expect(await second.findByText('Enter the days')).toBeInTheDocument();
-  });
-});
-
-describe('automatic invoices', () => {
-  it('are switched on with the mail IDs they go to, after asking about those that are ready', async () => {
-    const calls = page({ 'GET /annexure-types': { data: [annexure({ ready_milestones: 2 })], meta: { mail_configured: false } }, 'PATCH /annexure-types/a2': (c) => ({ message: 'Annexure type saved', data: annexure(c.body as object) }) }, ...all);
-    await userEvent.click(await screen.findByLabelText('Issue the invoices of this Annexure automatically'));
-    expect(screen.getByText(/No mail server is set up on the server yet/)).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Mail the invoices to'), 'accounts@example.test; head@example.test');
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(sent(calls, 'PATCH')).toHaveLength(0);
-    const ask = screen.getByRole('alertdialog');
-    expect(ask).toHaveTextContent('2 invoices are ready now and will be issued within a minute and mailed to accounts@example.test, head@example.test');
-    await userEvent.click(within(ask).getByRole('button', { name: 'Switch on' }));
-    expect(await screen.findByText('Annexure type saved')).toBeInTheDocument();
-    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ auto_invoice: true, invoice_mail_to: ['accounts@example.test', 'head@example.test'], reminder_days: 7 });
-    expect(screen.getByText('Automatic')).toBeInTheDocument();
   });
 });
 

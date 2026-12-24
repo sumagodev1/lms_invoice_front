@@ -3,13 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
 import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
-import { FormDialog, TextField, useForm } from '../components/form';
+import { FormDialog, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, inr, label, listed, pct } from '../format';
 import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
-import type { GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
+import type { Client, GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
 import { StillNeeded } from './batches';
 import { InvoiceTable } from './invoices';
 import { AddPayment, PaymentTable } from './payments';
@@ -17,8 +17,8 @@ import { AddPayment, PaymentTable } from './payments';
 const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'NOT_ELIGIBLE', 'CANCELLED'];
 
 /*
- * The table of the invoicing user: a row per course that runs, its start and end date, and a column per milestone (PRD §8.2–8.5; as
- * many as the Annexures have). Each milestone says what its invoice will be, for how many students, and has its buttons:
+ * The table of the invoicing user: a row per batch that runs, its name, code, course, dates and students in the first column, and a
+ * column per milestone (PRD §8.2–8.5; as many as the Annexures have). Each milestone says what its invoice will be, for how many students, and has its buttons:
  * generate (on when the milestone is reached), then payment received. A student count is changed right there (§9); who changed
  * it is kept and shown.
  */
@@ -43,46 +43,48 @@ export function InvoicingGrid() {
   const what = dialog ? `${dialog.m.code} of ${dialog.b.course_name}, ${dialog.b.name}` : '';
   return (
     <>
-      <PageHead title="Course Invoicing" sub="Each course with its milestones. Generate invoice is on as soon as a milestone is reached; its amount follows the student count." />
+      <PageHead title="Course Invoicing" sub="Each batch with its milestones. Generate invoice is on as soon as a milestone is reached; its amount follows the student count." />
       <FilterBar
         filters={filters}
         show={['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id']}
-        searchLabel="Search course, batch or centre"
+        searchLabel="Search batch, code, course or centre"
         extra={[{ key: 'milestone_status', label: 'Milestone status', all: 'Any status', options: STATUSES.map((value) => ({ value, label: label(value) })) }]}
       />
       <Ready of={list}>
         {(rows, meta) => {
           const columns: Column<GridBatch>[] = [
             {
-              key: 'course',
-              label: 'Course name',
+              key: 'batch',
+              label: 'Batch',
               cell: (b) => (
-                <>
-                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.course_name}</Link> : <b>{b.course_name}</b>}
-                  <small>{b.name}</small>
-                  <small>{listed(b.centre_name, b.annexure_name)}</small>
+                <div className="batch-cell">
+                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.name}</Link> : <b>{b.name}</b>}
                   {b.status === 'CANCELLED' ? <Badge status="CANCELLED" /> : null}
-                  <small className="on-phone">
-                    {listed(`${date(b.start_date)} to ${date(b.end_date)}`, ended(b))}
-                  </small>
-                </>
+                  {b.external_code ? <small>{b.external_code}</small> : null}
+                  <span>{b.course_name}</span>
+                  <small>{listed(b.centre_name, b.annexure_name)}</small>
+                  <small>Start: {date(b.start_date)}</small>
+                  <small>End: {listed(date(b.end_date), ended(b))}</small>
+                  <small>Students: {b.approved_quantity === null ? count(b.batch_quantity) : `${count(b.approved_quantity)} of ${count(b.batch_quantity)}`}</small>
+                  {b.external_started_at ? <small>Started there: {dateTime(b.external_started_at)}</small> : null}
+                </div>
               ),
             },
-            { key: 'start', label: 'Start date', nowrap: true, wide: true, cell: (b) => date(b.start_date) },
-            { key: 'end', label: 'End date', nowrap: true, wide: true, cell: (b) => (<>{date(b.end_date)}{ended(b) ? <small>{ended(b)}</small> : null}</>) },
             ...Array.from({ length: meta?.max_milestones ?? 0 }, (_, i): Column<GridBatch> => ({
               key: `m${i}`,
               label: `Milestone ${i + 1}`,
               cell: (b) => {
                 const m = b.milestones[i];
-                return m ? <MilestoneCell b={b} m={m} open={(is) => (is === 'pdf' ? m.invoice && setPdf(m.invoice) : setDialog({ is, b, m }))} /> : <span className="muted">No milestone</span>;
+                return m ? <MilestoneCell b={b} m={m} open={(is) => (is === 'pdf' ? m.invoice && setPdf(m.invoice) : setDialog({ is, b, m }))} /> : <span className="muted no-ms">No milestone</span>;
               },
             })),
           ];
           return (
             <>
               {meta?.totals ? <Totals t={meta.totals} /> : null}
-              <Table caption="Courses with their milestones" pin columns={columns} rows={rows} rowKey={(b) => b.id} dim={(b) => b.status === 'CANCELLED'} empty={filters.active ? 'No course matches these filters.' : 'No course has milestones yet. A course that has started appears here as soon as its Annexure and fee are set.'} />
+              <div className="ms-table">
+                <Table caption="Courses with their milestones" pin columns={columns} rows={rows} rowKey={(b) => b.id} dim={(b) => b.status === 'CANCELLED'} empty={filters.active ? 'No course matches these filters.' : 'No course has milestones yet. A course that has started appears here as soon as its Annexure and fee are set.'} />
+              </div>
               <Pager meta={meta} onPage={filters.setPage} />
             </>
           );
@@ -202,11 +204,6 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
             ) : null}
           </p>
           {log}
-          {b.status === 'APPROVED' && can('invoices.generate') ? (
-            <button type="button" className="btn sm" onClick={() => open('generate')} disabled={!m.can_generate} aria-label={`Generate invoice: ${of}`} aria-describedby={m.can_generate ? undefined : why}>
-              Generate invoice
-            </button>
-          ) : null}
           {!m.can_generate && m.blockers.length ? (
             <p id={why} className="ms-why" title={m.blockers.join('\n')}>
               {m.blockers[0]}
@@ -220,6 +217,11 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
                 </>
               ) : null}
             </p>
+          ) : null}
+          {b.status === 'APPROVED' && can('invoices.generate') ? (
+            <button type="button" className="btn sm" onClick={() => open('generate')} disabled={!m.can_generate} aria-label={`Generate invoice: ${of}`} aria-describedby={m.can_generate ? undefined : why}>
+              Generate invoice
+            </button>
           ) : null}
         </>
       )}
@@ -240,7 +242,7 @@ function QuantityLog({ milestoneId, title, onClose }: { milestoneId: string; tit
 /* Shows what the invoice will say before it is issued: an issued invoice is never changed. */
 /*
  * Generate invoice shows what the invoice will print and lets it be put right first (OPEN_QUESTIONS Q-66): the student count, the
- * Batch-wise Order with its date and the Engagement Order. What is empty must be entered when the setting says so. All of it is
+ * Batch-wise Order with its date, the client billed and its Engagement Order (Q-72). What is empty must be entered when the setting says so. All of it is
  * saved with the invoice, in one step: nothing is kept if the invoice is not issued.
  */
 export function GenerateDialog({ milestoneId, title, onClose, onDone }: { milestoneId: string; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
@@ -261,26 +263,36 @@ const REF_KEYS = ['client_po_number', 'client_po_date', 'engagement_order'] as c
 function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetails; title: string; onClose: () => void; onDone: (message: string, invoice: Invoice) => void; reload: () => void }) {
   const can = useCan();
   const r = d.references;
-  const [start] = useState<Refs & { quantity: string }>(() => ({
+  const clients = useLoad<Client[]>('/clients', { active: true });
+  const [start] = useState<Refs & { quantity: string; client_id: string }>(() => ({
     quantity: String(d.quantities.invoice),
+    client_id: r.client?.id ?? '',
     client_po_number: r.client_po_number ?? '',
     client_po_date: r.client_po_date ?? '',
-    engagement_order: r.engagement_order ?? r.client_engagement_order ?? '',
+    /* The client's order comes first (Q-72); the one typed for the batch only when the client has none. */
+    engagement_order: r.client_engagement_order ?? r.engagement_order ?? '',
   }));
   const form = useForm({ ...start, reason: '' });
   const v = form.values;
   const mayCount = can('invoices.update_quantity');
   /* The order issued here is printed while the batch has no order of the client. */
   const sarthiPo = !v.client_po_number.trim() ? r.purchase_order : null;
-  const changed = REF_KEYS.filter((k) => v[k].trim() !== start[k]);
+  const client = clients.data?.find((x) => x.id === v.client_id);
+  const clientOrder = (client ? client.engagement_order : v.client_id === start.client_id ? r.client_engagement_order : null) ?? '';
+  const otherClient = v.client_id !== start.client_id;
+  /* The order of the client is printed while the batch has none of its own: then it need not be kept on the batch too. */
+  const changed = REF_KEYS.filter((k) => v[k].trim() !== (r[k] ?? '') && !(k === 'engagement_order' && !r.engagement_order && v[k].trim() === clientOrder));
   const recount = v.quantity.trim() !== start.quantity;
-  /* Like the server: a new count, and what replaces a value the batch has, need a reason; what fills an empty one does not. */
-  const replaced = changed.filter((k) => (k === 'engagement_order' ? r.engagement_order : r[k]) != null);
-  const needReason = recount || replaced.length > 0;
+  /* Like the server: a new count, and what replaces a value the batch has, need a reason; what fills an empty one, or is the client's order, does not. */
+  const replaced = changed.filter((k) => r[k] != null && !(k === 'engagement_order' && v[k].trim() === clientOrder));
+  const needReason = recount || replaced.length > 0 || (otherClient && !!r.client_id);
 
-  const typed = useSettled(recount ? v.quantity.trim() : '', 250);
+  /* Another count, or a client in another state, may change the amount. */
+  const recalc = recount || otherClient;
+  const typed = useSettled(recalc ? v.quantity.trim() : '', 250);
   const valid = /^[1-9]\d{0,6}$/.test(typed) ? typed : null;
-  const [preview, setPreview] = useState<{ p: QuantityPreview | null; error: string | null }>({ p: null, error: null });
+  const forClient = otherClient ? v.client_id : '';
+  const [preview, setPreview] = useState<{ p: QuantityPreview | null; error: string | null; client?: string }>({ p: null, error: null });
   useEffect(() => {
     if (!valid) {
       setPreview({ p: null, error: null });
@@ -288,19 +300,23 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
     }
     const stop = new AbortController();
     api
-      .get<QuantityPreview>(`/batch-milestones/${d.milestone.id}/quantity-preview`, { quantity: valid }, stop.signal)
-      .then((x) => setPreview({ p: x.data, error: null }))
+      .get<QuantityPreview>(`/batch-milestones/${d.milestone.id}/quantity-preview`, { quantity: valid, client_id: forClient || undefined }, stop.signal)
+      .then((x) => setPreview({ p: x.data, error: null, client: forClient }))
       .catch((e: unknown) => {
         if (!stop.signal.aborted) setPreview({ p: null, error: e instanceof ApiError && e.status === 422 ? null : messageOf(e) });
       });
     return () => stop.abort();
-  }, [valid, d.milestone.id]);
-  const p = recount && preview.p?.quantity === Number(v.quantity.trim()) ? preview.p : null;
-  const amounts = recount ? p?.amounts ?? null : d.amounts;
+  }, [valid, forClient, d.milestone.id]);
+  const p = recalc && preview.client === forClient && preview.p?.quantity === Number(v.quantity.trim()) ? preview.p : null;
+  const amounts = recalc ? p?.amounts ?? null : d.amounts;
 
-  const engagementHint = !r.engagement_order && r.client_engagement_order && v.engagement_order.trim() === r.client_engagement_order
-    ? "The client's (Settings → Clients). A change here is kept for this batch only."
-    : 'Printed as entered, such as: work order number dated 09/12/2026.';
+  const engagementHint = clientOrder && v.engagement_order.trim() === clientOrder
+    ? 'The one of the client. A change here is kept for this batch only.'
+    : r.engagement_order && v.engagement_order.trim() === r.engagement_order
+      ? 'The one entered for this batch.'
+      : client && !clientOrder
+        ? 'This client has no engagement order saved. Enter it here, or once for all in Company and Settings → Clients.'
+        : 'Printed as entered, such as: work order number dated 09/12/2026.';
   return (
     <FormDialog
       title={`Generate the invoice for ${title}`}
@@ -312,7 +328,8 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
       check={(x) => {
         const wrong: Record<string, string> = {};
         if (!/^[1-9]\d{0,6}$/.test(x.quantity.trim())) wrong.quantity = 'Enter a positive whole number';
-        else if (recount && !p) wrong.quantity = 'Wait for the new amount to show';
+        else if (recalc && !p) wrong.quantity = 'Wait for the new amount to show';
+        if (!x.client_id) wrong.client_id = clients.data && !clients.data.length ? 'Add a client first (Company and Settings → Clients)' : 'Choose the client';
         if (!x.engagement_order.trim()) wrong.engagement_order = 'Enter the Engagement Order: it is printed on the invoice';
         if (!x.client_po_number.trim() && !r.purchase_order) wrong.client_po_number = 'Enter the Batch-wise Order number: it is printed on the invoice';
         if (x.client_po_number.trim() && !x.client_po_date) wrong.client_po_date = 'Enter the date of the Batch-wise Order: it is printed on the invoice';
@@ -323,6 +340,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
       save={async () => {
         const body: Record<string, unknown> = { expected_total: amounts!.total };
         if (recount) body.quantity = Number(v.quantity.trim());
+        if (otherClient) body.client_id = v.client_id;
         for (const k of changed) body[k] = v[k].trim() || null;
         if (needReason) body.reason = v.reason.trim();
         /* With the total on screen: if someone changed the count meanwhile, nothing is issued and the new amount is shown. */
@@ -354,8 +372,18 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
           hint={sarthiPo ? `Printed now: purchase order ${sarthiPo.number} dated ${date(sarthiPo.date)}. Enter the client's order to print it instead.` : 'The order of the client for this batch.'}
         />
         <TextField form={form} name="client_po_date" label="Batch-wise Order date" type="date" required={!sarthiPo} hint="Printed with the number: 6500000000 dated 02/12/2026." />
-        <TextField form={form} name="engagement_order" label="Engagement Order" required wide maxLength={200} hint={engagementHint} />
-        {needReason ? <TextField form={form} name="reason" label="Reason for the change" rows={2} required wide maxLength={1000} hint="Needed for a new student count, or an order that replaces another." /> : null}
+        <SelectField
+          form={form}
+          name="client_id"
+          label="Client"
+          required
+          empty={v.client_id ? undefined : 'Choose the client'}
+          options={(clients.data ?? (r.client ? [r.client] : [])).map((x) => ({ value: x.id, label: x.name }))}
+          onPick={(id) => form.set('engagement_order', clients.data?.find((x) => x.id === id)?.engagement_order ?? (id === start.client_id ? r.engagement_order : null) ?? '')}
+          hint={clients.error ? clients.error.message : 'The invoice is billed to this client. Its engagement order is filled in.'}
+        />
+        <TextField form={form} name="engagement_order" label="Engagement Order" required maxLength={200} hint={engagementHint} />
+        {needReason ? <TextField form={form} name="reason" label="Reason for the change" rows={2} required wide maxLength={1000} hint="Needed for a new student count, or a client or order that replaces another." /> : null}
       </div>
       {p?.exceeds_limit ? (
         <div style={{ marginTop: 14 }}>

@@ -61,6 +61,8 @@ export function FinancialList() {
 }
 
 /* ── The form ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+/* The GST percentage a new fee starts with (asked for on 2026-12-24, Q-71); it can be changed on the form. */
+export const GST_RATE = '18';
 export const EMPTY_FEE = {
   course_id: '',
   annexure_type_id: '',
@@ -69,7 +71,7 @@ export const EMPTY_FEE = {
   pricing_method: 'PER_CANDIDATE',
   billing_units: '',
   tax_treatment: 'TAXABLE',
-  gst_rate: '',
+  gst_rate: GST_RATE,
   milestone_config_set_id: '',
   effective_from: today(),
   effective_to: '',
@@ -116,9 +118,9 @@ export function FeeFields({ form, course, annexure, disabled, active, until }: {
           required
           disabled={disabled}
           options={['TAXABLE', 'EXEMPT', 'NOT_APPLICABLE'].map((value) => ({ value, label: label(value) }))}
-          onPick={(x) => x !== 'TAXABLE' && form.patch({ fee_includes_gst: false, gst_rate: '' })}
+          onPick={(x) => form.patch(x === 'TAXABLE' ? { gst_rate: GST_RATE } : { fee_includes_gst: false, gst_rate: '' })}
         />
-        {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required inputMode="decimal" disabled={disabled} maxLength={6} hint="As approved, for example 18." /> : null}
+        {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required inputMode="decimal" disabled={disabled} maxLength={6} hint="Change it if the approved rate is different." /> : null}
         {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" disabled={disabled} /> : null}
       </div>
       <h3>Use</h3>

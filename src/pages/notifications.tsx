@@ -14,15 +14,9 @@ const KINDS: Record<string, [label: string, status: string]> = {
   BATCH_ENDED: ['Course ended', 'ACTIVE'],
   BATCH_CHANGED: ['To review', 'PENDING'],
   STUDENTS_CHANGED: ['Students changed', 'UPCOMING'],
-  INVOICE_ISSUED: ['Invoice issued', 'GENERATED'],
-  INVOICE_FAILED: ['Not issued', 'FAILED'],
-  MAIL_FAILED: ['Mail not sent', 'FAILED'],
-  MILESTONE_UPCOMING: ['Coming up', 'UPCOMING'],
-  MILESTONE_DUE: ['Due', 'DUE'],
-  PAYMENT_OVERDUE: ['Payment late', 'OVERDUE'],
 };
 
-/* ── What happened by itself, and what is coming up or late (docs/OPEN_QUESTIONS.md, Q-44) ─────────────────────────── */
+/* ── What happened to the courses by themselves (docs/OPEN_QUESTIONS.md, Q-44) ─────────────────────────── */
 export function NotificationsPage() {
   const can = useCan();
   const filters = useFilters(['unread']);
@@ -37,18 +31,14 @@ export function NotificationsPage() {
   const target = (n: Notification): [string, string] | null =>
     n.kind === 'BATCH_WAITING'
       ? ['/lobby', 'Open the started courses']
-      : n.invoice_id && can('invoices.view')
-        ? [`/invoices/${n.invoice_id}`, 'Open the invoice']
-        : n.milestone_id && can('invoices.view')
-          ? [`/invoicing/milestones/${n.milestone_id}`, 'Open the milestone']
-          : n.batch_id && can('batches.view')
-            ? [`/batches/${n.batch_id}`, 'Open the batch']
-            : null;
+      : n.batch_id && can('batches.view')
+        ? [`/batches/${n.batch_id}`, 'Open the batch']
+        : null;
   return (
     <>
       <PageHead
         title="Notifications"
-        sub="Courses that started or ended, invoices issued by the system, and reminders. A reminder disappears once it is dealt with."
+        sub="Courses that started, ended or changed. One that asks for something disappears once it is dealt with."
         actions={
           <>
             <button type="button" className="btn ghost" aria-pressed={filters.values.unread === 'true'} onClick={() => filters.set({ unread: filters.values.unread === 'true' ? '' : 'true' })}>

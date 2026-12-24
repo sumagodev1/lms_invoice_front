@@ -279,6 +279,8 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl th:not(:last-child), .tbl td:not(:last-child) { border-right: 1px solid var(--border); }
 .tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tbl-wrap.pin td:first-child { min-width: 150px; }
+.batch-cell { display: grid; gap: 2px; justify-items: start; }
+@media (min-width: 721px) { .batch-cell { width: 250px; } }
 .tbl .tick { text-align: center; }
 .tbl .tick input { margin: 0; vertical-align: middle; }
 .tbl tfoot td { background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 0; font-weight: 700; }
@@ -289,7 +291,19 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl-wrap.pin tbody tr:hover td:first-child { background: var(--row-hover); }
 /* Read only or no longer in force: greyed as a whole. */
 .tbl tbody tr.dim td, .tbl-wrap.pin tbody tr.dim td:first-child { background: var(--grey-row); }
-@media (max-width: 720px) { .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { min-width: 124px; max-width: 124px; overflow-wrap: break-word; } .ms { min-width: 186px; } }
+@media (max-width: 720px) { .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { min-width: 124px; max-width: 124px; overflow-wrap: break-word; } }
+/* On a tablet or phone a batch is a block with its cards below it, as many beside each other as fit: nothing scrolls sideways. */
+@media (max-width: 1024px) {
+  .ms-table .tbl, .ms-table tbody { display: block; }
+  .ms-table thead { display: none; }
+  .ms-table .tbl tbody tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; padding: 12px; border-bottom: 1px solid var(--border); }
+  .ms-table .tbl tbody tr:last-child { border-bottom: 0; }
+  .ms-table .tbl tbody td, .ms-table .tbl tbody td:first-child { height: auto; min-width: 0; max-width: none; padding: 0; border: 0; box-shadow: none; }
+  .ms-table .tbl tbody td:first-child { position: static; grid-column: 1 / -1; }
+  .ms-table .tbl td:has(> .no-ms) { display: none; }
+  .ms-table .batch-cell { width: auto; }
+  .ms-table .ms { min-width: 0; }
+}
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px 0; font-size: 13.5px; color: var(--text-2); }
 .card.flush .pager { padding: 12px 20px; border-top: 1px solid var(--line); }
 .pager-buttons { display: flex; align-items: center; gap: 10px; }
@@ -333,11 +347,19 @@ a.tile:hover { border-color: var(--brand-500); }
 .tile small { color: var(--muted); font-size: 12.5px; }
 
 /* ── Milestones in the invoicing grid ── */
-.ms { display: block; width: 100%; min-width: 196px; padding: 8px 10px; border: 1px solid var(--border); border-left: 4px solid var(--grey); border-radius: 9px; background: var(--surface); font-size: 13px; }
+/* The cards of a row are as high as its highest, with their buttons on one line: a card fills its cell (Firefox needs 100% for that). */
+.tbl td:has(> .ms) { height: 1px; }
+@supports (-moz-appearance: none) { .tbl td:has(> .ms) { height: 100%; } }
+.ms { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 196px; padding: 8px 10px; border: 1px solid var(--border); border-left: 4px solid var(--grey); border-radius: 9px; background: var(--surface); font-size: 13px; }
 .ms b, .ms-top > a { font-size: 13.5px; white-space: nowrap; }
 .ms .ms-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .ms p { color: var(--text-2); font-size: 12.5px; }
-.ms .btn { width: 100%; margin-top: 7px; }
+.ms > .btn, .ms-acts { margin-top: auto; }
+.ms > .btn { width: 100%; }
+.ms > :nth-last-child(2) { margin-bottom: 8px; }
+.ms-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ms-acts .btn { flex: 1 1 auto; padding-inline: 8px; }
+.ms-acts .btn:not(.ghost) { flex-basis: 100%; }
 .ms .btn:disabled { background: var(--grey-bg); border-color: var(--border); color: var(--grey-text); opacity: 1; }
 .ms .ms-sum { margin-top: 4px; font-size: 13px; }
 .ms .ms-sum b { color: var(--brand-800); font-size: 14.5px; }
@@ -358,16 +380,13 @@ a.tile:hover { border-color: var(--brand-500); }
 .logo-preview { max-width: 200px; max-height: 80px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface); }
 .item-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
 .item-card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.notices, .mails { list-style: none; margin: 0; padding: 0; }
+.notices { list-style: none; margin: 0; padding: 0; }
 .notices { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .notices li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; padding: 13px 18px; border-left: 4px solid transparent; }
 .notices li + li { border-top: 1px solid var(--line); }
 .notices li.unread { border-left-color: var(--brand-500); background: var(--brand-050); }
 .notices li > div:first-child { flex: 1 1 320px; min-width: 0; }
 .notices li p { margin: 3px 0; color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
-.mails li { overflow-wrap: anywhere; font-size: 14px; }
-.mails li + li { margin-top: 10px; }
-.mails small { display: block; }
 
 /* ── The tax invoice, as its PDF shows it: black on white, in every theme ──
    An A4 page in the measures of the PDF (595 points wide, invoice_api, src/pdf/tax-invoice.ts). One point grows and shrinks with
@@ -469,10 +488,7 @@ pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
 .perm-module > header { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 7px; font-weight: 650; }
 
 /* ── Phones ── */
-.on-phone { display: none !important; }
 @media (max-width: 720px) {
-  .off-phone { display: none !important; }
-  .tbl .on-phone { display: block !important; }
   .filter, .filter.date, .filter.short { flex: 1 1 calc(50% - 6px); }
   .filter.search { flex: 1 1 100%; max-width: none; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

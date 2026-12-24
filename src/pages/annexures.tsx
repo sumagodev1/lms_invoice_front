@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import { Automation, NewAnnexure, ScheduleDialog } from '../components/annexure-forms';
+import { NewAnnexure, ScheduleDialog } from '../components/annexure-forms';
 import { CannotDelete, CheckField, ConfirmDialog, Field, FormBox, TextField, useForm, type Form } from '../components/form';
 import { Table } from '../components/table';
 import { Badge, Card, Icon, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
@@ -79,7 +79,7 @@ export function AnnexuresPage() {
             empty="There are no Annexure types."
             columns={[
               { key: 'name', label: 'Annexure', nowrap: true, cell: (a) => <Link to={`/config/annexures/${a.id}`}>{a.name}</Link> },
-              { key: 'auto', label: 'Invoices', nowrap: true, cell: (a) => (<><OnOff on={a.auto_invoice} yes="Automatic" no="By hand" />{a.active_milestone_sets ? null : <small>No payment terms yet</small>}</>) },
+              { key: 'terms', label: 'Payment terms', nowrap: true, cell: (a) => (a.active_milestone_sets ? 'Set' : <span className="muted">None yet</span>) },
               { key: 'batches', label: 'Batches', num: true, cell: (a) => count(a.batches) },
               { key: 'status', label: 'Status', cell: (a) => <OnOff on={a.is_active} /> },
               {
@@ -109,18 +109,18 @@ export function AnnexuresPage() {
 /* ── One Annexure ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 export function AnnexurePage() {
   const { id } = useParams();
-  const list = useLoad<AnnexureType[], { mail_configured: boolean }>('/annexure-types');
+  const list = useLoad<AnnexureType[]>('/annexure-types');
   return (
     <Ready of={list}>
-      {(rows, meta) => {
+      {(rows) => {
         const a = rows.find((x) => x.id === id);
-        return a ? <Annexure key={a.id} a={a} mailReady={meta?.mail_configured ?? true} put={(next) => list.put(rows.map((x) => (x.id === next.id ? next : x)))} /> : <Notice tone="error">This Annexure type does not exist.</Notice>;
+        return a ? <Annexure key={a.id} a={a} put={(next) => list.put(rows.map((x) => (x.id === next.id ? next : x)))} /> : <Notice tone="error">This Annexure type does not exist.</Notice>;
       }}
     </Ready>
   );
 }
 
-function Annexure({ a, put, mailReady }: { a: AnnexureType; put: (a: AnnexureType) => void; mailReady: boolean }) {
+function Annexure({ a, put }: { a: AnnexureType; put: (a: AnnexureType) => void }) {
   const can = useCan();
   const configs = useLoad<MilestoneConfig[]>(can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: a.id });
   /* In force now or later, and the drafts being prepared. */
@@ -162,7 +162,6 @@ function Annexure({ a, put, mailReady }: { a: AnnexureType; put: (a: AnnexureTyp
           ) : null}
         </Card>
       ) : null}
-      <Automation a={a} put={put} may={can('annexure_config.configure')} mailReady={mailReady} />
       <Settings a={a} put={put} active={(configs.data ?? []).filter((s) => s.status === 'ACTIVE')} />
     </>
   );

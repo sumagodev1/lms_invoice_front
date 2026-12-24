@@ -69,8 +69,10 @@ describe('recording a payment', () => {
 });
 
 describe('generating an invoice', () => {
-  const references = { engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2026-12-02', purchase_order: null };
+  const clients = { 'GET /clients': { data: [{ id: 'c1', name: 'First Client', engagement_order: 'TEST/WO/02 dated 03/12/2026' }, { id: 'c2', name: 'Second Client', engagement_order: 'TEST/WO/22 dated 04/12/2026' }, { id: 'c3', name: 'Third Client', engagement_order: null }] } };
+  const references = { client_id: null, client: { id: 'c1', name: 'First Client' }, engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2026-12-02', purchase_order: null };
   const details = {
+    ...clients,
     'GET /batch-milestones/m1/details': {
       data: {
         milestone: { id: 'm1', name: 'Training Commencement', percentage: '50.00' }, quantities: { invoice: 28, limit: 30 }, amounts: { taxable: '280000.00', gst: '50400.00', total: '330400.00' }, sac_code: '999999', references,
@@ -106,7 +108,7 @@ describe('generating an invoice', () => {
 
   it('says before issuing when no SAC code will be printed', async () => {
     const data = { ...details['GET /batch-milestones/m1/details'].data, sac_code: null };
-    serve({ ...me, 'GET /batch-milestones/m1/details': { data } });
+    serve({ ...me, ...clients, 'GET /batch-milestones/m1/details': { data } });
     show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={vi.fn()} />);
     expect(await screen.findByText(/No SAC code is set, so the invoice is printed without one/)).toBeInTheDocument();
   });
@@ -125,13 +127,13 @@ describe('generating an invoice', () => {
 
   it('asks for what the invoice would print empty; what fills it needs no reason', async () => {
     const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, engagement_order: null, client_engagement_order: 'TEST/WO/02 dated 03/12/2026', client_po_number: null, client_po_date: null } };
-    const calls = serve({ ...me, 'GET /batch-milestones/m1/details': { data }, 'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0008' } } });
+    const calls = serve({ ...me, ...clients, 'GET /batch-milestones/m1/details': { data }, 'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0008' } } });
     const onDone = vi.fn();
     show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
     const dialog = within(await screen.findByRole('alertdialog'));
     /* The client's engagement order is printed when the batch has none. */
     expect(await dialog.findByLabelText(/Engagement Order/)).toHaveValue('TEST/WO/02 dated 03/12/2026');
-    expect(dialog.getByText(/The client's \(Settings → Clients\)/)).toBeInTheDocument();
+    expect(dialog.getByText(/The one of the client\./)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
     expect(await dialog.findByText('Enter the Batch-wise Order number: it is printed on the invoice')).toBeInTheDocument();
     expect(sent(calls, 'POST')).toHaveLength(0);
@@ -144,6 +146,51 @@ describe('generating an invoice', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('Invoice generated: INV/2026-27/0008', expect.anything()));
     /* Only what was entered goes with it. */
     expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.00', client_po_number: 'TEST/PO/7', client_po_date: '2026-12-05' }]);
+  });
+
+  it('takes the engagement order from the client chosen, on the amount for that client', async () => {
+    const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, engagement_order: null, client_engagement_order: 'TEST/WO/02 dated 03/12/2026' } };
+    const calls = serve({
+      ...me, ...clients, 'GET /batch-milestones/m1/details': { data },
+      'GET /batch-milestones/m1/quantity-preview': { data: { quantity: 28, limit: 30, exceeds_limit: false, amounts: { taxable: '280000.00', gst: '50400.01', total: '330400.01' } } },
+      'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0010' } },
+    });
+    const onDone = vi.fn();
+    show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const client = await dialog.findByLabelText(/^Client/);
+    await dialog.findByRole('option', { name: 'Third Client' });
+    expect(client).toHaveValue('c1');
+    const order = dialog.getByLabelText(/Engagement Order/);
+    /* A client without one: it is asked for, never left as the order of another client. */
+    await userEvent.selectOptions(client, 'Third Client');
+    expect(order).toHaveValue('');
+    expect(dialog.getByText(/This client has no engagement order saved/)).toBeInTheDocument();
+    await userEvent.selectOptions(client, 'Second Client');
+    expect(order).toHaveValue('TEST/WO/22 dated 04/12/2026');
+    expect(await dialog.findByText('₹3,30,400.01')).toBeInTheDocument();
+    expect(sent(calls, 'GET', '/batch-milestones/m1/quantity-preview').at(-1)!.query).toMatchObject({ quantity: '28', client_id: 'c2' });
+    expect(dialog.queryByLabelText(/Reason/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.01', client_id: 'c2' }]);
+  });
+
+  it('fills in the order of the client over one typed for the batch, without asking for a reason', async () => {
+    const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, engagement_order: 'TYPED/1', client_engagement_order: 'TEST/WO/02 dated 03/12/2026' } };
+    const calls = serve({ ...me, ...clients, 'GET /batch-milestones/m1/details': { data }, 'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0011' } } });
+    const onDone = vi.fn();
+    show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const order = await dialog.findByLabelText(/Engagement Order/);
+    expect(order).toHaveValue('TEST/WO/02 dated 03/12/2026');
+    await userEvent.type(order, ' X');
+    expect(dialog.getByLabelText(/Reason/)).toBeInTheDocument();
+    await userEvent.type(order, '{Backspace}{Backspace}');
+    expect(dialog.queryByLabelText(/Reason/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.00', engagement_order: 'TEST/WO/02 dated 03/12/2026' }]);
   });
 
   it('changes the student count and an order with one reason, and issues on the new amount', async () => {
@@ -180,7 +227,7 @@ describe('the table of courses and milestones', () => {
     blockers: ['Not due before 15/01/2027'], expected_date: '2027-01-15', invoice_quantity: 30, not_eligible_reason: null, amounts: amounts(30), quantity_change: null, invoice: null, ...over,
   });
   const course = (milestones: object[], over: object = {}) => ({
-    id: 'b1', name: 'Batch 1', status: 'APPROVED', program_name: 'Program', course_name: 'Web Development', annexure_code: 'ANNEXURE_3', annexure_name: 'Annexure 3', batch_quantity: 30, approved_quantity: 30,
+    id: 'b1', name: 'Batch 1', external_code: 'IPP-B-0001', external_started_at: '2027-01-01T05:00:00.000Z', status: 'APPROVED', program_name: 'Program', course_name: 'Web Development', annexure_code: 'ANNEXURE_3', annexure_name: 'Annexure 3', batch_quantity: 30, approved_quantity: 28,
     quantity_limit: 30, start_date: '2027-01-01', end_date: '2027-03-31', centre_name: 'Sample Centre', milestones, ...over,
   });
   const totals = { ready: 1, invoiced: '0.00', received: '0.00', receivable: '0.00', overdue: '0.00' };
@@ -189,13 +236,19 @@ describe('the table of courses and milestones', () => {
   const user = person('Meera', 'invoices.view', 'invoices.generate', 'invoices.update_quantity', 'payments.add');
   const detailsOf = (n: number) => ({
     milestone: { id: 'm1', code: 'M1', name: 'First day', percentage: '50.00' }, batch: { id: 'b1', name: 'Batch 1' }, quantities: { original: 30, approved: 30, invoice: n, source: 'DEFAULT', limit: 30 }, amounts: amounts(n), sac_code: '999293',
-    references: { engagement_order: 'TEST/WO/01', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2027-01-01', purchase_order: null },
+    references: { client_id: null, client: { id: 'c1', name: 'First Client' }, engagement_order: 'TEST/WO/01', client_engagement_order: null, client_po_number: 'TEST/PO/1', client_po_date: '2027-01-01', purchase_order: null },
   });
 
-  it('has course, start, end, and one column per milestone; only a reached milestone can be generated', async () => {
-    serve({ 'GET /auth/me': { data: user }, 'GET /invoicing/batches': { data: [course([milestone(1, ready), milestone(2), milestone(3)]), course([milestone(1, { id: 'x1' })], { id: 'b2', name: 'Batch 2' })], meta } });
+  it('has batch with its code, course, dates and students in one column, and one column per milestone; only a reached milestone can be generated', async () => {
+    serve({ 'GET /auth/me': { data: user }, 'GET /invoicing/batches': { data: [course([milestone(1, ready), milestone(2), milestone(3)]), course([milestone(1, { id: 'x1' })], { id: 'b2', name: 'Batch 2', external_code: null, approved_quantity: null, external_started_at: null })], meta } });
     show(<InvoicingGrid />);
-    expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent)).toEqual(['Course name', 'Start date', 'End date', 'Milestone 1', 'Milestone 2', 'Milestone 3']);
+    expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent)).toEqual(['Batch', 'Milestone 1', 'Milestone 2', 'Milestone 3']);
+    /* A batch entered by hand has no code and did not start elsewhere. */
+    const cells = screen.getAllByRole('row').slice(1).map((r) => [...(r as HTMLTableRowElement).cells[0]!.firstElementChild!.children].map((x) => x.textContent));
+    expect(cells).toEqual([
+      ['Batch 1', 'IPP-B-0001', 'Web Development', 'Sample Centre, Annexure 3', 'Start: 01/01/2027', 'End: 31/03/2027', 'Students: 28 of 30', 'Started there: 01/01/2027, 10:30'],
+      ['Batch 2', 'Web Development', 'Sample Centre, Annexure 3', 'Start: 01/01/2027', 'End: 31/03/2027', 'Students: 30'],
+    ]);
     expect(screen.getByRole('button', { name: 'Generate invoice: M1, Batch 1' })).toBeEnabled();
     const second = screen.getByRole('button', { name: 'Generate invoice: M2, Batch 1' });
     /* What is due is red; what is not due yet is not. */
@@ -219,8 +272,8 @@ describe('the table of courses and milestones', () => {
       },
     });
     show(<InvoicingGrid />);
-    const ends = (await screen.findAllByRole('row')).slice(1).map((r) => (r as HTMLTableRowElement).cells[2]!.textContent);
-    expect(ends).toEqual(['31/03/2027not ended yet', '31/03/2027ended', '31/03/2027']);
+    await screen.findAllByRole('row');
+    expect(screen.getAllByText(/^End: /).map((x) => x.textContent)).toEqual(['End: 31/03/2027, not ended yet', 'End: 31/03/2027, ended', 'End: 31/03/2027']);
     const centre = await screen.findByLabelText('Centre');
     expect(within(centre).getAllByRole('option').map((o) => o.textContent)).toEqual(['All centres', 'Pune', 'City, Nashik', 'City, Satara']);
     await userEvent.selectOptions(centre, 'City, Satara');

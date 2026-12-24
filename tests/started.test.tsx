@@ -48,13 +48,19 @@ describe('the courses that have started', () => {
     /* The fee must cover the earliest batch of the course. */
     expect(dialog.getByLabelText(/^In force from/)).toHaveValue('2026-12-20');
     expect(dialog.queryByRole('option', { name: 'Old one' })).not.toBeInTheDocument();
+    /* Filled in, to keep or change. */
+    expect(dialog.getByLabelText(/^Pricing/)).toHaveValue('PER_CANDIDATE');
+    expect(dialog.getByLabelText(/^GST treatment/)).toHaveValue('TAXABLE');
+    await userEvent.selectOptions(dialog.getByLabelText(/^GST treatment/), 'EXEMPT');
+    expect(dialog.queryByLabelText(/^GST percentage/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText(/^GST treatment/), 'TAXABLE');
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
     const plan = within(await dialog.findByRole('table', { name: 'Payment terms of Annexure 3' }));
     expect(plan.getByText('40%')).toBeInTheDocument();
     expect(plan.getByText('14 days after the start date (day 15)')).toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
-    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    expect(dialog.getByLabelText(/^GST percentage/)).toHaveValue('18');
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
     expect(await screen.findByText(STARTED)).toBeInTheDocument();
     /* The other batch of the course waits for its own. */
@@ -160,7 +166,7 @@ describe('the courses that have started', () => {
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
     await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
-    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    expect(dialog.getByLabelText(/^GST percentage/)).toHaveValue('18');
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
     expect(await dialog.findByText('Enter the engagement order: it is printed on the invoices of this batch')).toBeInTheDocument();
     expect(sent(calls, 'POST', '/financial-configs')).toHaveLength(0);
@@ -214,7 +220,7 @@ describe('the courses that have started', () => {
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
     await userEvent.type(dialog.getByLabelText(/^Course fee per student/), '10000');
-    await userEvent.type(dialog.getByLabelText(/^GST percentage/), '18');
+    expect(dialog.getByLabelText(/^GST percentage/)).toHaveValue('18');
     await userEvent.click(dialog.getByRole('button', { name: 'Save and start' }));
     expect(await screen.findByText('IPP batch 1 is configured and has started its milestones.')).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/financial-configs', '/financial-configs/f1/activate', '/lobby/b1/configure']);
@@ -390,7 +396,7 @@ describe('notifications', () => {
       'GET /auth/me': { data: person('Asha', 'batches.view', 'invoices.view') },
       'GET /notifications/unread': () => ({ data: { unread } }),
       'GET /lobby/count': { data: { waiting: 3 } },
-      'GET /notifications': () => ({ data: [{ id: 'n1', kind: 'INVOICE_ISSUED', title: 'Invoice INV-1 was issued automatically', body: 'Batch 1', batch_id: 'b1', milestone_id: 'm1', invoice_id: 'i1', created_at: '2027-01-10T04:00:00.000Z', is_read: unread === 0 }], meta: { page: 1, limit: 25, total: 1, totalPages: 1, unread } }),
+      'GET /notifications': () => ({ data: [{ id: 'n1', kind: 'BATCH_STARTED', title: 'Batch 1 has started', body: 'Pune', batch_id: 'b1', created_at: '2027-01-10T04:00:00.000Z', is_read: unread === 0 }], meta: { page: 1, limit: 25, total: 1, totalPages: 1, unread } }),
       'POST /notifications/read': () => {
         unread = 0;
         return { data: { marked: 1, unread: 0 } };
@@ -400,7 +406,7 @@ describe('notifications', () => {
     render(<MemoryRouter initialEntries={['/notifications']}><App /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Notifications, 1 not read' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /^Started Courses ?: ?3 waiting$/ })).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Open the invoice: Invoice INV-1 was issued automatically' })).toHaveAttribute('href', '/invoices/i1');
+    expect(await screen.findByRole('link', { name: 'Open the batch: Batch 1 has started' })).toHaveAttribute('href', '/batches/b1');
     await userEvent.click(screen.getByRole('button', { name: /^Mark as read/ }));
     expect(await screen.findByRole('link', { name: 'Notifications' })).toBeInTheDocument();
     expect(sent(calls, 'POST')[0]!.body).toEqual({ ids: ['n1'] });
@@ -477,19 +483,15 @@ describe('the invoice on its page', () => {
     for (const line of ['The Example, Fourth Floor,', 'Behind Sample Petrol Pump, Sample Nagar,', 'Nashik, Maharashtra 422000', '2 Test Street,', 'Mumbai 400001', 'India']) expect(screen.getByText(line), line).toBeInTheDocument();
   });
 
-  it('says that the system issued it, to whom it was mailed, and mails it again', async () => {
+  it('says who issued it; one issued by the system before keeps saying so', async () => {
     const invoice = {
       id: 'i1', invoice_number: content.invoice_number, invoice_date: content.invoice_date, due_date: '2027-02-09', status: 'ISSUED', payment_status: 'PAYMENT_PENDING', batch_id: 'b1', batch_name: 'IPP batch 1', program_name: 'Internship Program',
       course_name: 'Web Development', annexure_name: 'Annexure 3', milestone_id: 'm1', milestone_code: 'M1', milestone_name: 'First day', percentage: '50.00', total_amount: '165200.00', received: '0.00', outstanding: '165200.00', replaces_invoice_id: null,
       created_at: '2027-01-10T04:00:00.000Z', created_by_name: null, auto_issued: true, content,
-      mails: [{ id: 'x', automatic: true, recipients: ['accounts@example.test'], status: 'FAILED', attempts: 6, last_error: 'Mailbox unavailable', sent_at: null, created_at: '2027-01-10T04:00:00.000Z', created_by_name: null }],
     };
-    const calls = serve({ 'GET /auth/me': { data: person('Asha', 'invoices.view', 'invoices.generate') }, 'GET /invoices/i1': { data: invoice }, 'POST /invoices/i1/mail': { message: 'The invoice is being mailed to accounts@example.test' } });
+    serve({ 'GET /auth/me': { data: person('Asha', 'invoices.view', 'invoices.generate') }, 'GET /invoices/i1': { data: invoice } });
     show(<Routes><Route path="/invoices/:id" element={<InvoicePage />} /></Routes>, '/invoices/i1');
     expect(await screen.findByText(/10\/01\/2027, 09:30 automatically/)).toBeInTheDocument();
-    expect(screen.getByText(/Last attempt: Mailbox unavailable/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Send by mail' }));
-    expect(await screen.findByText('The invoice is being mailed to accounts@example.test')).toBeInTheDocument();
-    expect(sent(calls, 'POST')).toHaveLength(1);
+    expect(screen.queryByText(/mail/i)).not.toBeInTheDocument();
   });
 });

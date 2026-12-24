@@ -114,13 +114,6 @@ export interface AnnexureType {
   rules: AnnexureRules;
   /* The description of service on its invoices, with placeholders such as {BATCH}. */
   invoice_description: string;
-  /* Its invoices are issued by the system when they are due, and mailed to these addresses. */
-  auto_invoice: boolean;
-  invoice_mail_to: string[];
-  /* Days before a milestone is expected that a reminder comes; null: no reminders. */
-  reminder_days: number | null;
-  /* Milestones that would be invoiced now. */
-  ready_milestones: number;
   active_milestone_sets: number;
   batches: number;
   /* Why it cannot be deleted; null: it can. */
@@ -174,8 +167,6 @@ export interface Notification {
   title: string;
   body: string;
   batch_id: string | null;
-  milestone_id: string | null;
-  invoice_id: string | null;
   created_at: string;
   is_read: boolean;
 }
@@ -410,6 +401,8 @@ export interface GridMilestone {
 export interface GridBatch {
   id: string;
   name: string;
+  /* Its code in the system it comes from; null = entered by hand. */
+  external_code: string | null;
   status: 'APPROVED' | 'CANCELLED';
   program_name: string;
   course_name: string;
@@ -423,6 +416,7 @@ export interface GridBatch {
   centre_name: string | null;
   /* The system that says when it has ended, and when it did; null = by its end date. */
   end_from: string | null;
+  external_started_at: string | null;
   external_ended_at: string | null;
   milestones: GridMilestone[];
 }
@@ -523,22 +517,10 @@ export interface InvoiceContent {
   declaration?: string | null;
   course?: { name: string };
 }
-export interface InvoiceMail {
-  id: string;
-  automatic: boolean;
-  recipients: string[];
-  status: 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
-  attempts: number;
-  last_error: string | null;
-  sent_at: string | null;
-  created_at: string;
-  created_by_name: string | null;
-}
 export interface InvoiceFull extends Invoice {
-  /* Issued by the system when it was due. */
+  /* Issued by the system, as was possible before automatic invoices were removed. */
   auto_issued: boolean;
   content: InvoiceContent;
-  mails: InvoiceMail[];
 }
 export interface Payment {
   id: string;
@@ -611,6 +593,9 @@ export interface MilestoneDetails {
   quantity_history: QuantityChange[];
 }
 export interface InvoiceReferences {
+  /* The client billed; client_id only when the batch names it itself (else it is the default client). */
+  client_id: string | null;
+  client: { id: string; name: string } | null;
   /* The batch's own; else the client's is printed. */
   engagement_order: string | null;
   client_engagement_order: string | null;

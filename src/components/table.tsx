@@ -12,8 +12,6 @@ export interface Column<T> {
   tick?: boolean;
   /* Kept on one line. */
   nowrap?: boolean;
-  /* Left out on a phone; what it says then belongs in another cell, marked `on-phone`. */
-  wide?: boolean;
 }
 const classOf = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ') || undefined;
 
@@ -39,7 +37,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={classOf(c.num && 'num', c.tick && 'tick', c.wide && 'off-phone')}>
+              <th key={c.key} scope="col" className={classOf(c.num && 'num', c.tick && 'tick')}>
                 {c.label}
               </th>
             ))}
@@ -49,7 +47,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
           {rows.map((r, i) => (
             <tr key={rowKey(r, i)} className={dim?.(r) ? 'dim' : undefined}>
               {columns.map((c) => (
-                <td key={c.key} className={classOf(c.num && 'num', c.tick && 'tick', c.nowrap && 'nowrap', c.wide && 'off-phone')}>
+                <td key={c.key} className={classOf(c.num && 'num', c.tick && 'tick', c.nowrap && 'nowrap')}>
                   {c.cell(r, i)}
                 </td>
               ))}
@@ -60,7 +58,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
           <tfoot>
             <tr>
               {columns.map((c) => (
-                <td key={c.key} className={classOf(c.num && 'num', c.wide && 'off-phone')}>
+                <td key={c.key} className={classOf(c.num && 'num')}>
                   {total[c.key] ?? ''}
                 </td>
               ))}

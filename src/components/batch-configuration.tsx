@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { date, dateTime, inr, listed, pct } from '../format';
 import { useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
+import { GST_RATE } from '../pages/financials';
 import { useCan } from '../session';
 import type { AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
 import { CheckField, FormDialog, SelectField, TextField, useForm } from './form';
@@ -106,9 +107,9 @@ export function ChangeConfiguration({ id, onClose, done }: { id: string; onClose
 
 /* 20000, 20000.0 and 20000.00 are the same amount. */
 const plain = (v: string) => (v.includes('.') ? v.trim().replace(/0+$/, '').replace(/\.$/, '') : v.trim());
-const NO_FEE = { fee_per_student: '', gst: 'TAXABLE', gst_rate: '', fee_includes_gst: false };
+const NO_FEE = { fee_per_student: '', gst: 'TAXABLE', gst_rate: GST_RATE, fee_includes_gst: false };
 const feeValues = (f: FinancialConfig | undefined) =>
-  f ? { fee_per_student: f.fee_per_student, gst: f.tax_treatment as string, gst_rate: f.tax_treatment === 'TAXABLE' ? f.gst_rate : '', fee_includes_gst: f.fee_includes_gst } : NO_FEE;
+  f ? { fee_per_student: f.fee_per_student, gst: f.tax_treatment as string, gst_rate: f.tax_treatment === 'TAXABLE' ? f.gst_rate : GST_RATE, fee_includes_gst: f.fee_includes_gst } : NO_FEE;
 
 function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfig[]; onClose: () => void; done: (message: string) => void }) {
   const can = useCan();

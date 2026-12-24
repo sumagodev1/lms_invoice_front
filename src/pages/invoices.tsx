@@ -9,7 +9,7 @@ import { InvoiceSheet } from '../components/invoice-sheet';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
 import { count, date, dateTime, inr, label, listed, pct } from '../format';
-import { useAction, useFilters, useLoad } from '../hooks';
+import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { HistoryRow, Invoice, InvoiceFull, Payment } from '../types';
 import { AddPayment, PaymentTable } from './payments';
@@ -102,7 +102,6 @@ export function InvoicePage() {
   const payments = useLoad<{ payments: Payment[] }>(can('payments.view') ? `/invoices/${id}/payments` : null);
   const history = useLoad<{ changes: HistoryRow[] }>(can('invoices.view_history') ? `/invoices/${id}/history` : null);
   const [dialog, setDialog] = useState<'payment' | 'cancel' | 'pdf' | null>(null);
-  const mail = useAction();
   const close = () => setDialog(null);
   const reload = () => {
     invoice.reload();
@@ -194,43 +193,6 @@ export function InvoicePage() {
                       ['Issued', `${dateTime(i.created_at)} ${i.auto_issued ? 'automatically' : `by ${i.created_by_name ?? '–'}`}`],
                     ]}
                   />
-                </Card>
-                <Card
-                  title="Mail"
-                  actions={
-                    issued && can('invoices.generate') ? (
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        disabled={mail.busy || i.mails.some((m) => m.status === 'PENDING' || m.status === 'SENDING')}
-                        onClick={() =>
-                          void mail.run(async () => {
-                            toast((await api.post(`/invoices/${i.id}/mail`)).message);
-                            reload();
-                          })
-                        }
-                      >
-                        {i.mails.some((m) => m.status === 'SENT') ? 'Send again' : 'Send by mail'}
-                      </button>
-                    ) : null
-                  }
-                >
-                  {mail.error ? <Notice tone="error">{mail.error.message}</Notice> : null}
-                  {i.mails.length ? (
-                    <ul className="mails">
-                      {i.mails.map((m) => (
-                        <li key={m.id}>
-                          <Badge status={m.status}>{m.status === 'PENDING' ? 'Waiting' : undefined}</Badge> {m.recipients.join(', ')}
-                          <small className="muted">
-                            {m.status === 'SENT' ? dateTime(m.sent_at) : dateTime(m.created_at)}, {m.automatic ? 'automatic' : `by ${m.created_by_name ?? '–'}`}
-                            {m.last_error && m.status !== 'SENT' ? `. Last attempt: ${m.last_error}` : ''}
-                          </small>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="muted small">Not mailed. It goes to the mail IDs set for {i.annexure_name}.</p>
-                  )}
                 </Card>
               </div>
             </div>
