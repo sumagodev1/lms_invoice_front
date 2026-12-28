@@ -453,6 +453,25 @@ describe('a batch that is already configured', () => {
     expect(screen.getByLabelText(/^Batch name/)).toHaveValue('IPP batch 1');
     expect(screen.getByLabelText(/^Reason for the change/)).toBeInTheDocument();
   });
+
+  it('takes another Annexure on the form of the batch, but not once there is an invoice', async () => {
+    const calls = serve({ ...routes(set()), 'PATCH /batches/b1': { data: { id: 'b1' }, message: 'Batch updated' } });
+    const page = <Routes><Route path="/batches/:id/edit" element={<BatchEdit />} /><Route path="*" element={<p>Saved</p>} /></Routes>;
+    const { unmount } = show(page, '/batches/b1/edit');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit it anyway' }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Annexure 2' })).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText(/^Annexure/), 'a2');
+    await userEvent.type(screen.getByLabelText(/^Reason for the change/), 'Moved');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ annexure_type_id: 'a2', reason: 'Moved' });
+    unmount();
+    serve(routes(set('GENERATED')));
+    show(page, '/batches/b1/edit');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit it anyway' }));
+    expect(screen.getByLabelText(/^Annexure/)).toBeDisabled();
+    expect(screen.getByText('Can change only while no invoice of the batch is issued.')).toBeInTheDocument();
+  });
 });
 
 describe('notifications', () => {

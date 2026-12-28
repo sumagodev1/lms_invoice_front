@@ -51,7 +51,7 @@ export function Terms({ b, annexure, chosen }: { b: { start_date: string | null;
 }
 
 const INVOICED = ['GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'];
-const issuedOf = (b: Batch) => b.milestones.filter((m) => INVOICED.includes(m.status)).map((m) => m.code);
+export const issuedOf = (b: Batch) => b.milestones.filter((m) => INVOICED.includes(m.status)).map((m) => m.code);
 
 /*
  * Asked for on a batch that is configured: first says so, and what a change does and does not reach; the form opens only for who

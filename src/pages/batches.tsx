@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import { ChangeConfiguration, feeText } from '../components/batch-configuration';
+import { ChangeConfiguration, feeText, issuedOf } from '../components/batch-configuration';
 import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { ConfirmDialog, FormBox, orNull, ReasonDialog, SelectField, TextField, useForm, whole } from '../components/form';
@@ -564,7 +564,7 @@ export function BatchEdit() {
             <Card>
               <Notice tone="warn">The invoice for this batch is already configured, so the batch is read only.</Notice>
               <p>
-                You can still change its name, dates, client and client PO number, with a reason. Other dates move the invoices that are not issued yet. Its Annexure and fee are changed with Change configuration on the page of the batch.
+                You can still change its name, Annexure, dates, client and client PO number, with a reason. The Annexure can change only while no invoice is issued. Other dates move the invoices that are not issued yet. Its fee is changed with Change configuration on the page of the batch.
               </p>
               <div className="actions">
                 <Link className="btn ghost" to={`/batches/${b.id}`}>
@@ -599,7 +599,11 @@ function orderHint(own: string | null, value: string, s: { order: string | null;
 function BatchForm({ batch }: { batch?: Batch }) {
   const go = useNavigate();
   const toast = useToast();
+  const can = useCan();
   const approved = batch?.status === 'APPROVED';
+  /* The Annexure of a configured batch: a new revision of its terms, while no invoice is issued (Q-58). */
+  const issued = batch?.snapshot && approved ? issuedOf(batch).length > 0 : false;
+  const mayAnnexure = !approved || Boolean(batch?.snapshot && !issued && can('financial_config.activate'));
   const [first] = useState<Values>(() =>
     batch ? (Object.fromEntries(KEYS.map((k) => [k, String((batch as unknown as Record<string, unknown>)[k] ?? '')])) as Values) : EMPTY,
   );
@@ -655,7 +659,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
   };
   return (
     <Card>
-      {approved ? <Notice tone="info">This batch is approved: its program, course, Annexure and batch quantity are fixed. Other changes need a reason.</Notice> : null}
+      {approved ? <Notice tone="info">This batch is approved: its program, course{mayAnnexure ? '' : ', Annexure'} and batch quantity are fixed. Other changes need a reason.</Notice> : null}
       <FormBox
         onSubmit={save}
         error={error}
@@ -675,7 +679,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <SelectField form={form} name="program_id" label="Program" required empty="Choose a program" disabled={approved} options={pick(programs.data, v.program_id)} onPick={() => form.set('course_id', '')} />
           <SelectField form={form} name="course_id" label="Course" required empty={v.program_id ? 'Choose a course' : 'Choose the program first'} disabled={approved || !v.program_id} options={pick(courses.data, v.course_id)} onPick={(c) => { const its = courses.data?.find((x) => x.id === c)?.annexures ?? []; if (its.length === 1) form.set('annexure_type_id', its[0]!.id); }} />
           <TextField form={form} name="name" label="Batch name" required maxLength={200} />
-          <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={approved} options={pick(annexures.data, v.annexure_type_id)} hint="Decides the milestones and the invoice of the batch. Filled in when the course has one." />
+          <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" disabled={!mayAnnexure} options={pick(annexures.data, v.annexure_type_id)} hint={!approved ? 'Decides the milestones and the invoice of the batch. Filled in when the course has one.' : issued ? 'Can change only while no invoice of the batch is issued.' : mayAnnexure ? 'Another Annexure changes the invoices of the batch and takes the course fee under it. For another fee use Change configuration.' : undefined} />
           <SelectField form={form} name="centre_id" label="Centre" empty="Not known" disabled={!!batch?.centre_from} options={pick((centres.data ?? []).map((c) => ({ ...c, name: listed(c.name, c.district_name) })), v.centre_id)} hint={batch?.centre_from ? `Kept in ${batch.centre_from}: a change there comes here by itself.` : 'Where the batch is held. Centres are added under Courses and Centres.'} />
           <TextField form={form} name="batch_quantity" label="Batch quantity" required inputMode="numeric" disabled={approved} />
           <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" disabled={!!batch?.students_from} hint={batch?.students_from ? `Kept in ${batch.students_from}: a change there comes here by itself. The count of one invoice is changed in Course Invoicing.` : 'When known. Not more than the batch quantity.'} />
