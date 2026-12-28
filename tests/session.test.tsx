@@ -107,7 +107,7 @@ describe('what a role sees', () => {
     expect(await screen.findByRole('heading', { name: 'You do not have access to this page' })).toBeInTheDocument();
     /* Only who they are, and the count of the bell in the frame. */
     expect(calls.map((c) => c.path)).toEqual(['/auth/me', '/notifications/unread']);
-    await waitFor(() => expect(document.title).toBe('No access · Payment Portal'));
+    await waitFor(() => expect(document.title).toBe('No access · SARTHI Invoicing'));
   });
 
   it('an unknown address says so', async () => {

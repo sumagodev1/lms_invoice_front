@@ -18,7 +18,7 @@ export function ApiList() {
     <>
       <PageHead
         title="Batch API"
-        sub="Where programs, courses and batches are fetched from, how its fields map to Payment Portal, and what each synchronization did."
+        sub="Where programs, courses and batches are fetched from, how its fields map to SARTHI, and what each synchronization did."
         actions={
           can('api_config.configure') ? (
             <Link className="btn" to="/config/api/new">

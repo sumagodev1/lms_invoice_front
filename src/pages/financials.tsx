@@ -127,18 +127,15 @@ export function FeeFields({ form, course, annexure, disabled, active, until }: {
       <div className="form-grid">
         <TextField form={form} name="effective_from" label="In force from" type="date" required disabled={disabled} hint="Compared with the start date of a batch." />
         <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint={until ? `Empty: until ${date(until)}, because from the next day the fee already entered applies.` : 'Empty: until further notice.'} />
-        {/* Only on a fee that already names one version: a batch otherwise takes the payment terms in force on its start date. */}
-        {v.milestone_config_set_id ? (
-          <SelectField
-            form={form}
-            name="milestone_config_set_id"
-            label="Milestone configuration"
-            disabled={disabled}
-            empty="The one that applies to the batch"
-            options={usable.map((s) => ({ value: s.id, label: `${s.name}, version ${s.version}${s.status === 'DRAFT' ? ' (draft)' : ''}` }))}
-            hint="This fee is tied to one version. Choose the one that applies to the batch, unless it needs other milestones than usual."
-          />
-        ) : null}
+        <SelectField
+          form={form}
+          name="milestone_config_set_id"
+          label="Milestone configuration"
+          disabled={disabled}
+          empty="The one that applies to the batch"
+          options={usable.map((s) => ({ value: s.id, label: `${s.name}, version ${s.version}${s.status === 'DRAFT' ? ' (draft)' : ''}` }))}
+          hint="Choose one only when this fee needs other milestones than usual."
+        />
       </div>
     </>
   );

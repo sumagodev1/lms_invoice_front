@@ -110,7 +110,7 @@ export function Layout() {
           <Icon name="invoice" size={22} />
         </span>
         <div className="brand">
-          <strong>Payment Portal</strong>
+          <strong>SARTHI Portal</strong>
           <span>Purchase Orders, Invoicing and Payments</span>
         </div>
         <div className="topbar-user">
