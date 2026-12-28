@@ -5,7 +5,7 @@ import { ChangeConfiguration, configuredText, feeText, Terms } from '../componen
 import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table } from '../components/table';
-import { Badge, Details, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
+import { Badge, Details, Modal, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
 import { count, date, dateTime, listed } from '../format';
 import { countsChanged, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
@@ -19,13 +19,14 @@ import type { AnnexureType, ApiConfig, Course, FinancialConfig, LobbyBatch } fro
  */
 const STATES = { '': 'All', WAITING: 'To configure', CONFIGURED: 'Already configured' } as const;
 type State = keyof typeof STATES;
+type Ask = 'course' | 'annexure' | 'choose' | 'change' | 'terms';
 
 export function LobbyPage() {
   const toast = useToast();
   const filters = useFilters(['state', 'search', 'centre_id']);
   const list = useLoad<LobbyBatch[]>('/lobby', { ...filters.values, page: filters.page });
   const counts = useLoad<{ waiting: number; configured: number }>('/lobby/count');
-  const [ask, setAsk] = useState<{ is: 'course' | 'annexure' | 'choose' | 'change'; b: LobbyBatch } | null>(null);
+  const [ask, setAsk] = useState<{ is: Ask; b: LobbyBatch } | null>(null);
   const done = (message: string) => {
     toast(message);
     list.reload();
@@ -95,11 +96,14 @@ export function LobbyPage() {
                         <small>{configuredText(b.configured).since}</small>
                       </>
                     ) : b.needs.length ? (
-                      <ul className="blockers">
-                        {b.needs.map((n) => (
-                          <li key={n.code}>{n.text}</li>
-                        ))}
-                      </ul>
+                      <>
+                        <Mark b={b} />
+                        <ul className="blockers">
+                          {b.needs.map((n) => (
+                            <li key={n.code}>{n.text}</li>
+                          ))}
+                        </ul>
+                      </>
                     ) : b.external_started_at || b.status === 'APPROVED' ? (
                       'Nothing. It starts within a minute.'
                     ) : (
@@ -116,6 +120,18 @@ export function LobbyPage() {
               <Configure b={ask.b} from={ask.b.waiting_from ?? ask.b.start_date ?? ''} onClose={() => setAsk(null)} done={done} />
             ) : null}
             {ask?.is === 'choose' ? <Choose b={ask.b} onClose={() => setAsk(null)} done={done} /> : null}
+            {ask?.is === 'terms' ? (
+              <Modal title={`Payment terms of ${ask.b.name}`} onClose={() => setAsk(null)}>
+                <Terms
+                  b={ask.b}
+                  annexure={ask.b.annexure_type_id ?? ''}
+                  applied={(message) => {
+                    setAsk(null);
+                    done(message);
+                  }}
+                />
+              </Modal>
+            ) : null}
           </>
         )}
       </Ready>
@@ -157,8 +173,18 @@ function Source({ none }: { none: boolean }) {
   );
 }
 
+/* Where the batch itself stands while it waits, never its course: each batch is configured on its own (Q-65). */
+function Mark({ b }: { b: LobbyBatch }) {
+  const needs = (...codes: LobbyBatch['needs'][number]['code'][]) => b.needs.some((n) => codes.includes(n.code));
+  if (needs('COURSE')) return null;
+  const open = <Badge status="UPCOMING">To configure</Badge>;
+  if (needs('ANNEXURE', 'FEE')) return open;
+  if (b.configured_at) return <Badge status="PENDING">Configured, not started yet</Badge>;
+  return needs('CONFIGURE') ? open : null;
+}
+
 /* The one thing to do next, for whom may do it. */
-function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose' | 'change') => void }) {
+function Next({ b, ask }: { b: LobbyBatch; ask: (is: Ask) => void }) {
   const can = useCan();
   if (b.state === 'CONFIGURED')
     return can('financial_config.activate') ? (
@@ -185,6 +211,8 @@ function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'ch
   if (code === 'COURSE') return !can('batches.edit') ? others : b.external_course ? button('course', 'Confirm course') : link(`/batches/${b.id}/edit`, 'Choose course');
   if (code === 'ANNEXURE' || code === 'FEE' || code === 'CONFIGURE') return can('financial_config.configure') && can('financial_config.activate') ? button('annexure', 'Configure') : others;
   if (code === 'ANNEXURE_CHOICE') return can('batches.edit') ? button('choose', 'Choose Annexure') : others;
+  if (code === 'FEE_TERMS') return can('financial_config.view') ? link(`/config/financials?course_id=${b.course_id}`, 'Course fee') : others;
+  if (code === 'MILESTONES' && b.annexure_type_id && can('milestone_config.activate') && can('milestone_config.configure')) return button('terms', 'Payment terms');
   if (code === 'MILESTONES') return can('annexure_config.view') && b.annexure_type_id ? link(`/config/annexures/${b.annexure_type_id}`, 'Payment terms') : others;
   if (code === 'VALUES') return can('batches.edit') ? link(`/batches/${b.id}/edit`, 'Complete') : others;
   if (code === 'SWITCHED_OFF') return can('masters.view') ? link('/masters/courses', 'Courses') : others;
@@ -221,6 +249,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const mayOrder = can('batches.edit');
   const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from, engagement_order: order });
   const v = form.values;
+  const [covered, setCovered] = useState<boolean | null>(null);
   /* A fee of the same Annexure that starts later stays as it is: this one ends the day before. */
   const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
@@ -245,8 +274,8 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
         throw e;
       }
     }
-    /* This batch alone; the next batches of the course wait for their own. */
-    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
+    /* This batch alone; the next batches of the course wait for their own. One configured before has started with its new fee. */
+    if (b.status === 'DRAFT' && (inForce || !b.configured_at)) message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
     done(message);
   };
   return (
@@ -258,7 +287,11 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       onClose={onClose}
       save={save}
       /* Compulsory: every invoice of the batch prints it. */
-      check={(x): Record<string, string> => (mayOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {})}
+      check={(x): Record<string, string> => ({
+        ...(mayOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {}),
+        /* Saved without them, it would be configured but never start. */
+        ...(covered === false ? { annexure_type_id: 'The payment terms of this Annexure do not cover the start date of the batch: see below' } : {}),
+      })}
     >
       <div className="dialog-text">
         <p>
@@ -298,11 +331,10 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           required
           empty="Choose the Annexure"
           options={(annexures.data ?? []).filter((x) => x.is_active).map((x) => ({ value: x.id, label: x.name }))}
-          onPick={() => form.set('milestone_config_set_id', '')}
           hint={<Link to="/config/annexures">Add or change an Annexure</Link>}
         />
       </div>
-      <Terms b={b} annexure={v.annexure_type_id} chosen={inForce ? (inForce.milestone_config_set_id ?? '') : v.milestone_config_set_id} />
+      <Terms b={b} annexure={v.annexure_type_id} chosen={inForce?.milestone_config_set_id ?? ''} found={setCovered} />
       {inForce ? (
         <>
           <h3>Fee</h3>

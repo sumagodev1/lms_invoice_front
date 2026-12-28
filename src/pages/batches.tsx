@@ -228,7 +228,7 @@ export function BatchPage() {
           ) : null}
           {dialog?.is === 'accept' || dialog?.is === 'dismiss' ? (
             <ReasonDialog
-              title={dialog.is === 'accept' ? 'Take the API value' : 'Keep the SARTHI value'}
+              title={dialog.is === 'accept' ? 'Take the API value' : 'Keep the Payment Portal value'}
               text={
                 dialog.is === 'accept'
                   ? `${fieldLabel(dialog.c.field)}: ${valueText(dialog.c.local_value)} becomes ${valueText(dialog.c.api_value)}.`
@@ -290,7 +290,7 @@ function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
 
 function Conflicts({ rows, can, ask }: { rows: Conflict[]; can: boolean; ask: (d: Dialog) => void }) {
   return (
-    <Card title="The API sends different values" sub="SARTHI keeps its own value until someone decides." flush>
+    <Card title="The API sends different values" sub="Payment Portal keeps its own value until someone decides." flush>
       <Table
         caption="API differences"
         rows={rows}
@@ -298,7 +298,7 @@ function Conflicts({ rows, can, ask }: { rows: Conflict[]; can: boolean; ask: (d
         empty=""
         columns={[
           { key: 'field', label: 'Field', cell: (c) => fieldLabel(c.field) },
-          { key: 'local', label: 'In SARTHI', cell: (c) => valueText(c.local_value) },
+          { key: 'local', label: 'In Payment Portal', cell: (c) => valueText(c.local_value) },
           { key: 'api', label: 'From the API', cell: (c) => <b>{valueText(c.api_value)}</b> },
           { key: 'detected', label: 'Found on', nowrap: true, cell: (c) => dateTime(c.detected_at) },
           {

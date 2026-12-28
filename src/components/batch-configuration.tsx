@@ -1,15 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { date, dateTime, inr, listed, pct } from '../format';
-import { useLoad } from '../hooks';
+import { useAction, useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
 import { GST_RATE } from '../pages/financials';
 import { useCan } from '../session';
 import type { AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
 import { CheckField, FormDialog, SelectField, TextField, useForm } from './form';
 import { Table } from './table';
-import { Modal, Notice, Ready } from './ui';
+import { Failure, Modal, Notice, Ready, useToast } from './ui';
 
 /* What the invoicing of a batch follows, and changing it once it is configured (docs/OPEN_QUESTIONS.md, Q-58). */
 
@@ -17,22 +17,62 @@ type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_t
 const unit = (f: Pick<Fee, 'pricing_method' | 'billing_units'>) => (f.pricing_method === 'PER_CANDIDATE' ? 'per student' : `per student and ${f.pricing_method === 'PER_MONTH' ? 'month' : 'day'}, ${f.billing_units} ${f.pricing_method === 'PER_MONTH' ? 'months' : 'days'}`);
 export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}`;
 
-/* The payment terms a batch would get from an Annexure: those chosen for the fee, else those of its course, its program, or of every course. */
-export function Terms({ b, annexure, chosen }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string; chosen?: string }) {
+/*
+ * The payment terms a batch would get from an Annexure: those chosen for the fee, else those of its course, its program, or of every
+ * course. When they start only after the batch, whoever may change them lets them apply from its start date here. `found` hears
+ * whether there are any (null: not known).
+ */
+export function Terms({ b, annexure, chosen, found, applied }: {
+  b: { start_date: string | null; course_id: string | null; program_id: string | null };
+  annexure: string;
+  chosen?: string;
+  found?: (yes: boolean | null) => void;
+  applied?: (message: string) => void;
+}) {
   const can = useCan();
+  const toast = useToast();
+  const action = useAction();
   const sets = useLoad<MilestoneConfig[]>(annexure && can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: annexure, status: 'ACTIVE' });
-  if (!annexure || !sets.data) return null;
   const on = b.start_date ?? '';
-  const inForce = sets.data.filter((s) => s.effective_from <= on && (!s.effective_to || s.effective_to >= on));
-  const set = chosen
-    ? inForce.find((s) => s.id === chosen)
-    : inForce.find((s) => s.course_id && s.course_id === b.course_id) ?? inForce.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? inForce.find((s) => !s.course_id && !s.program_id);
-  if (!set)
+  const pick = (list: MilestoneConfig[]) =>
+    list.find((s) => s.course_id && s.course_id === b.course_id) ?? list.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? list.find((s) => !s.course_id && !s.program_id);
+  const inForce = (sets.data ?? []).filter((s) => s.effective_from <= on && (!s.effective_to || s.effective_to >= on));
+  const set = chosen ? inForce.find((s) => s.id === chosen) : pick(inForce);
+  const known = annexure && sets.data && on ? Boolean(set) : null;
+  useEffect(() => found?.(known), [found, known]);
+  if (!annexure || !sets.data) return null;
+  if (!set) {
+    /* The latest that start after the batch: the same milestones, only from an earlier day. */
+    const later = !chosen && on && can('milestone_config.activate') && can('milestone_config.configure') ? pick(sets.data.filter((s) => s.effective_from > on).sort((x, y) => y.version - x.version)) : undefined;
+    const apply = (s: MilestoneConfig) =>
+      action.run(async () => {
+        const items = s.items.map(({ sequence, date_method, date_value, fixed_date }) => ({ sequence, date_method, date_value, fixed_date }));
+        const { message } = await api.post(`/milestone-configs/${s.id}/schedule`, { effective_from: on, items });
+        if (applied) applied(message);
+        else {
+          toast(message);
+          sets.reload();
+        }
+      });
+    if (later)
+      return (
+        <Notice tone="warn">
+          <p style={{ marginTop: 0 }}>
+            The payment terms of {later.annexure_name} apply only to batches that start from {date(later.effective_from)}. This batch started on {date(on)}, so no invoice can be made for it yet.
+          </p>
+          <Failure error={action.error} />
+          <button type="button" className="btn sm" disabled={action.busy} onClick={() => void apply(later)}>
+            {action.busy ? 'Please wait…' : `Let them apply from ${date(on)}`}
+          </button>
+          <p className="small" style={{ marginBottom: 0 }}>For every batch of this Annexure that starts from that day. Those already configured then start too; batches already running keep their terms.</p>
+        </Notice>
+      );
     return (
       <Notice tone="warn">
         {chosen ? 'The chosen milestone configuration is not' : 'This Annexure has no payment terms'} in force on {date(b.start_date)}, the start date of the batch. <Link to={`/config/annexures/${annexure}`}>Let them apply from that day or earlier</Link>, then come back.
       </Notice>
     );
+  }
   return (
     <div style={{ marginTop: 14 }}>
       <Table

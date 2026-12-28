@@ -279,8 +279,11 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl th:not(:last-child), .tbl td:not(:last-child) { border-right: 1px solid var(--border); }
 .tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tbl-wrap.pin td:first-child { min-width: 150px; }
-.batch-cell { display: grid; gap: 2px; justify-items: start; }
-@media (min-width: 721px) { .batch-cell { width: 250px; } }
+/* The details of a batch: label on the left, value on the right. */
+.batch-cell { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; font-size: 13px; }
+.batch-cell p { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; }
+.batch-cell p.all { display: block; }
+@media (min-width: 721px) { .batch-cell { width: 256px; } }
 .tbl .tick { text-align: center; }
 .tbl .tick input { margin: 0; vertical-align: middle; }
 .tbl tfoot td { background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 0; font-weight: 700; }

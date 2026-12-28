@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
 import { DownloadButton, PdfDialog } from '../components/files';
@@ -58,15 +58,16 @@ export function InvoicingGrid() {
               label: 'Batch',
               cell: (b) => (
                 <div className="batch-cell">
-                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.name}</Link> : <b>{b.name}</b>}
-                  {b.status === 'CANCELLED' ? <Badge status="CANCELLED" /> : null}
-                  {b.external_code ? <small>{b.external_code}</small> : null}
-                  <span>{b.course_name}</span>
-                  <small>{listed(b.centre_name, b.annexure_name)}</small>
-                  <small>Start: {date(b.start_date)}</small>
-                  <small>End: {listed(date(b.end_date), ended(b))}</small>
-                  <small>Students: {b.approved_quantity === null ? count(b.batch_quantity) : `${count(b.approved_quantity)} of ${count(b.batch_quantity)}`}</small>
-                  {b.external_started_at ? <small>Started there: {dateTime(b.external_started_at)}</small> : null}
+                  <Fact of="Batch Name">
+                    {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.name}</Link> : b.name}
+                    {b.status === 'CANCELLED' ? <> <Badge status="CANCELLED" /></> : null}
+                  </Fact>
+                  {b.external_code ? <Fact of="Batch Code">{b.external_code}</Fact> : null}
+                  <Fact of="Technology Name">{b.course_name}</Fact>
+                  <p className="all">{listed(b.centre_name, b.annexure_name)}</p>
+                  <Fact of="Start Date">{date(b.start_date)}</Fact>
+                  <Fact of="End Date">{listed(date(b.end_date), ended(b))}</Fact>
+                  <Fact of="Students Count">{b.approved_quantity === null ? count(b.batch_quantity) : `${count(b.approved_quantity)} of ${count(b.batch_quantity)}`}</Fact>
                 </div>
               ),
             },
@@ -130,6 +131,13 @@ const Totals = ({ t }: { t: GridTotals }) => (
 );
 
 const students = (n: number) => `${count(n)} ${n === 1 ? 'student' : 'students'}`;
+
+/* One detail of a batch: its label on the left, the value on the right. */
+const Fact = ({ of, children }: { of: string; children: ReactNode }) => (
+  <p>
+    <b>{of}:</b> <span>{children}</span>
+  </p>
+);
 
 function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (is: GridDialog['is']) => void }) {
   const can = useCan();

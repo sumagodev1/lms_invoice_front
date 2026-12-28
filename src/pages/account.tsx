@@ -47,7 +47,7 @@ export function LoginPage() {
         <span className="brand-mark" aria-hidden="true">
           <Icon name="invoice" size={22} />
         </span>
-        <h1>SARTHI Portal</h1>
+        <h1>Payment Portal</h1>
         <p>Purchase orders, Annexure-wise tax invoices and payments for every training batch.</p>
       </div>
       <main className="auth-form">

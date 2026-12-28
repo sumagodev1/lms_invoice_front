@@ -177,6 +177,6 @@ export function useEveryMinute(work: () => void, on = true) {
 
 export function useTitle(title: string | null | undefined) {
   useEffect(() => {
-    document.title = title ? `${title} · SARTHI Invoicing` : 'SARTHI Invoicing';
+    document.title = title ? `${title} · Payment Portal` : 'Payment Portal';
   }, [title]);
 }

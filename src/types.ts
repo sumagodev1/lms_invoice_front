@@ -143,6 +143,8 @@ export interface LobbyBatch {
   external_ended_at: string | null;
   state: 'WAITING' | 'CONFIGURED';
   waiting_from: string | null;
+  /* When a person configured this batch; it may still wait for something else. */
+  configured_at: string | null;
   /* Its own engagement order, and the client's that is printed without it. */
   engagement_order: string | null;
   client_engagement_order: string | null;
@@ -158,7 +160,7 @@ export interface LobbyBatch {
         milestones: { code: string; percentage: string; status: string; invoiced: boolean }[];
       })
     | null;
-  needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'CONFIGURE' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
+  needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'FEE_TERMS' | 'CONFIGURE' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
   suggestions: { id: string; name: string; code: string | null; category: string | null }[];
 }
 export interface Notification {

@@ -243,11 +243,11 @@ describe('the table of courses and milestones', () => {
     serve({ 'GET /auth/me': { data: user }, 'GET /invoicing/batches': { data: [course([milestone(1, ready), milestone(2), milestone(3)]), course([milestone(1, { id: 'x1' })], { id: 'b2', name: 'Batch 2', external_code: null, approved_quantity: null, external_started_at: null })], meta } });
     show(<InvoicingGrid />);
     expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent)).toEqual(['Batch', 'Milestone 1', 'Milestone 2', 'Milestone 3']);
-    /* A batch entered by hand has no code and did not start elsewhere. */
+    /* A batch entered by hand has no code. */
     const cells = screen.getAllByRole('row').slice(1).map((r) => [...(r as HTMLTableRowElement).cells[0]!.firstElementChild!.children].map((x) => x.textContent));
     expect(cells).toEqual([
-      ['Batch 1', 'IPP-B-0001', 'Web Development', 'Sample Centre, Annexure 3', 'Start: 01/01/2027', 'End: 31/03/2027', 'Students: 28 of 30', 'Started there: 01/01/2027, 10:30'],
-      ['Batch 2', 'Web Development', 'Sample Centre, Annexure 3', 'Start: 01/01/2027', 'End: 31/03/2027', 'Students: 30'],
+      ['Batch Name: Batch 1', 'Batch Code: IPP-B-0001', 'Technology Name: Web Development', 'Sample Centre, Annexure 3', 'Start Date: 01/01/2027', 'End Date: 31/03/2027', 'Students Count: 28 of 30'],
+      ['Batch Name: Batch 2', 'Technology Name: Web Development', 'Sample Centre, Annexure 3', 'Start Date: 01/01/2027', 'End Date: 31/03/2027', 'Students Count: 30'],
     ]);
     expect(screen.getByRole('button', { name: 'Generate invoice: M1, Batch 1' })).toBeEnabled();
     const second = screen.getByRole('button', { name: 'Generate invoice: M2, Batch 1' });
@@ -273,7 +273,7 @@ describe('the table of courses and milestones', () => {
     });
     show(<InvoicingGrid />);
     await screen.findAllByRole('row');
-    expect(screen.getAllByText(/^End: /).map((x) => x.textContent)).toEqual(['End: 31/03/2027, not ended yet', 'End: 31/03/2027, ended', 'End: 31/03/2027']);
+    expect(screen.getAllByText('End Date:').map((x) => x.parentElement!.textContent)).toEqual(['End Date: 31/03/2027, not ended yet', 'End Date: 31/03/2027, ended', 'End Date: 31/03/2027']);
     const centre = await screen.findByLabelText('Centre');
     expect(within(centre).getAllByRole('option').map((o) => o.textContent)).toEqual(['All centres', 'Pune', 'City, Nashik', 'City, Satara']);
     await userEvent.selectOptions(centre, 'City, Satara');
