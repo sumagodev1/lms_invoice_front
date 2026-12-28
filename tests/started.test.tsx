@@ -420,14 +420,14 @@ describe('a batch that is already configured', () => {
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 2');
     expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('11800.00');
     expect(dialog.getByLabelText(/includes GST/)).toBeChecked();
-    expect(dialog.queryByText(/^This fee is for this batch only/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/^The fee goes by the course/)).not.toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Wrong Annexure chosen');
     await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
     expect(await screen.findByText('Configuration of the batch changed.')).toBeInTheDocument();
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Wrong Annexure chosen', annexure_type_id: 'a2' });
   });
 
-  it('takes another fee, saying that it is of this batch only; the Annexure is fixed once there is an invoice', async () => {
+  it('takes another fee, saying that it is the one of the course; the Annexure is fixed once there is an invoice', async () => {
     const calls = serve({ ...routes(set('GENERATED')), 'POST /batches/b1/revise-terms': refused(422, 'Validation failed', [{ field: 'body.fee.fee_per_student', message: 'Per student course fee must be more than 0' }]) });
     show(<LobbyPage />);
     await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
@@ -439,46 +439,15 @@ describe('a batch that is already configured', () => {
     await userEvent.clear(amount);
     /* The same amount, written differently, is no new fee. */
     await userEvent.type(amount, '10000');
-    expect(dialog.queryByText(/^This fee is for this batch only/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/^The fee goes by the course/)).not.toBeInTheDocument();
     await userEvent.clear(amount);
     await userEvent.type(amount, '0');
-    expect(dialog.getByText(/^This fee is for this batch only\. The course fee of .+ under Annexure 1 stays ₹10,000\.00 per student, GST 18% extra\.$/)).toBeInTheDocument();
+    expect(dialog.getByText(/^The fee goes by the course: from 01\/01\/2027/)).toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Amended rate');
     await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
     expect(await dialog.findByText('Per student course fee must be more than 0')).toBeInTheDocument();
     expect(amount).toHaveAttribute('aria-invalid', 'true');
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Amended rate', fee: { fee_per_student: '0', tax_treatment: 'TAXABLE', gst_rate: '18.00', fee_includes_gst: false } });
-  });
-
-  it('keeps the fee of its own, says so, and can go back to the fee of the course', async () => {
-    const s = set();
-    const own = { fee_per_student: '12000.00', own_fee: true };
-    Object.assign(s.row.configured!, own);
-    Object.assign(s.full.snapshot.terms.financial, own, { version: null });
-    const calls = serve({ ...routes(s), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
-    show(<LobbyPage />);
-    expect(await screen.findByText('Annexure 1, ₹12,000.00 per student, GST 18% extra, for this batch only')).toBeInTheDocument();
-    const open = async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Change: IPP batch 1' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
-    };
-    let dialog = await open();
-    expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('12000.00');
-    await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'New payment terms');
-    await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
-    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
-    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'New payment terms' });
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    dialog = await open();
-    await userEvent.click(dialog.getByRole('button', { name: /^Use the course fee: ₹10,000\.00/ }));
-    expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('10000.00');
-    expect(dialog.getByText(/^The batch goes back to the fee of/)).toBeInTheDocument();
-    await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'No special rate');
-    await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
-    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(2));
-    expect(sent(calls, 'POST')[1]!.body).toEqual({ reason: 'No special rate', course_fee: true });
   });
 
   it('is only shown to someone who may not change it', async () => {

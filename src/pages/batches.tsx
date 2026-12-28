@@ -409,7 +409,7 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
         <Card title="Financial terms" sub={`Fixed for this batch on ${dateTime(b.snapshot.created_at)}, revision ${b.snapshot.revision}. Later changes of the configuration do not change them.`}>
           <Details
             items={[
-              ['Course fee per student', `${inr(f.fee_per_student)} ${f.fee_includes_gst ? 'including GST' : 'excluding GST'}${f.own_fee ? ', for this batch only' : ''}`],
+              ['Course fee per student', `${inr(f.fee_per_student)} ${f.fee_includes_gst ? 'including GST' : 'excluding GST'}`],
               ['Pricing', `${label(f.pricing_method)}${f.billing_units ? `, ${f.billing_units} units` : ''}`],
               ['GST', f.tax_treatment === 'TAXABLE' ? pct(f.gst_rate) : label(f.tax_treatment)],
               f.bid_reference ? ['Bid reference', f.bid_reference] : null,
