@@ -13,9 +13,9 @@ import { Failure, Modal, Notice, Ready, useToast } from './ui';
 
 /* What the invoicing of a batch follows, and changing it once it is configured (docs/OPEN_QUESTIONS.md, Q-58). */
 
-type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'>;
+type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & { own_fee?: boolean };
 const unit = (f: Pick<Fee, 'pricing_method' | 'billing_units'>) => (f.pricing_method === 'PER_CANDIDATE' ? 'per student' : `per student and ${f.pricing_method === 'PER_MONTH' ? 'month' : 'day'}, ${f.billing_units} ${f.pricing_method === 'PER_MONTH' ? 'months' : 'days'}`);
-export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}`;
+export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}${f.own_fee ? ', for this batch only' : ''}`;
 
 /*
  * The payment terms a batch would get from an Annexure: those chosen for the fee, else those of its course, its program, or of every
@@ -148,7 +148,8 @@ export function ChangeConfiguration({ id, onClose, done }: { id: string; onClose
 /* 20000, 20000.0 and 20000.00 are the same amount. */
 const plain = (v: string) => (v.includes('.') ? v.trim().replace(/0+$/, '').replace(/\.$/, '') : v.trim());
 const NO_FEE = { fee_per_student: '', gst: 'TAXABLE', gst_rate: GST_RATE, fee_includes_gst: false };
-const feeValues = (f: FinancialConfig | undefined) =>
+type FeeOf = Pick<Fee, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate'>;
+const feeValues = (f: FeeOf | undefined) =>
   f ? { fee_per_student: f.fee_per_student, gst: f.tax_treatment as string, gst_rate: f.tax_treatment === 'TAXABLE' ? f.gst_rate : GST_RATE, fee_includes_gst: f.fee_includes_gst } : NO_FEE;
 
 function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfig[]; onClose: () => void; done: (message: string) => void }) {
@@ -157,23 +158,36 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   /* The fee of the course under an Annexure on the day the batch starts. */
   const start = b.start_date ?? '';
   const inForce = (annexure: string) => fees.find((f) => f.annexure_type_id === annexure && f.effective_from <= start && (!f.effective_to || f.effective_to >= start));
-  const form = useForm({ annexure_type_id: b.annexure_type_id, reason: '', ...feeValues(inForce(b.annexure_type_id)) });
+  /* A batch with a fee of its own starts from that one under its present Annexure; every other from the fee of its course. */
+  const was = b.snapshot!.terms.financial;
+  const ownOf = (annexure: string) => (was.own_fee && annexure === b.annexure_type_id ? was : undefined);
+  const startsFrom = (annexure: string) => ownOf(annexure) ?? inForce(annexure);
+  const form = useForm({ annexure_type_id: b.annexure_type_id, reason: '', ...feeValues(startsFrom(b.annexure_type_id)) });
   const v = form.values;
   const taxable = v.gst === 'TAXABLE';
   const issued = issuedOf(b);
   const mayFee = can('financial_config.configure');
   const now = inForce(v.annexure_type_id);
-  const is = feeValues(now);
-  const newFee =
-    !now || plain(v.fee_per_student) !== plain(is.fee_per_student) || v.gst !== is.gst || (taxable && (plain(v.gst_rate) !== plain(is.gst_rate) || v.fee_includes_gst !== is.fee_includes_gst));
+  const own = ownOf(v.annexure_type_id);
+  const isFee = (f: FeeOf | undefined) => {
+    if (!f) return false;
+    const is = feeValues(f);
+    return plain(v.fee_per_student) === plain(is.fee_per_student) && v.gst === is.gst && (!taxable || (plain(v.gst_rate) === plain(is.gst_rate) && v.fee_includes_gst === is.fee_includes_gst));
+  };
+  /* Back to the fee of the course; or an amount that is neither the present one nor the course's: a fee of this batch alone. */
+  const courseFee = Boolean(own) && !isFee(own) && isFee(now);
+  const newFee = !isFee(own ?? now) && !courseFee;
+  const take = (f: FeeOf | undefined) => {
+    for (const [k, x] of Object.entries(feeValues(f))) form.set(k as keyof typeof NO_FEE, x as never);
+  };
   const other = v.annexure_type_id !== b.annexure_type_id;
   const name = annexures.data?.find((a) => a.id === v.annexure_type_id)?.name ?? b.annexure_name ?? 'this Annexure';
-  const was = b.snapshot!.terms.financial;
   const save = async () => {
     try {
       const r = await api.post(`/batches/${b.id}/revise-terms`, {
         reason: v.reason,
         ...(other ? { annexure_type_id: v.annexure_type_id } : {}),
+        ...(courseFee ? { course_fee: true } : {}),
         ...(newFee
           ? { fee: { fee_per_student: v.fee_per_student.trim(), tax_treatment: v.gst, gst_rate: taxable ? v.gst_rate.trim() : '0', fee_includes_gst: taxable && v.fee_includes_gst } }
           : {}),
@@ -199,22 +213,20 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
           required
           disabled={issued.length > 0}
           options={(annexures.data ?? [{ id: b.annexure_type_id, name: b.annexure_name ?? '', is_active: true }]).filter((a) => a.is_active || a.id === b.annexure_type_id).map((a) => ({ value: a.id, label: a.name }))}
-          onPick={(a) => {
-            for (const [k, x] of Object.entries(feeValues(inForce(a)))) form.set(k as keyof typeof NO_FEE, x as never);
-          }}
+          onPick={(a) => take(startsFrom(a))}
           hint={issued.length ? 'Can change only while no invoice of the batch is issued.' : undefined}
         />
       </div>
       <Terms b={b} annexure={v.annexure_type_id} />
-      {!now ? (
+      {!now && !own ? (
         <div style={{ marginTop: 14 }}>
           <Notice tone={mayFee ? 'info' : 'warn'}>
-            {b.course_name} has no fee under {name} on {date(b.start_date)}, the start date of the batch. {mayFee ? 'Enter it here.' : 'Ask someone who may enter fees.'}
+            {b.course_name} has no fee under {name} on {date(b.start_date)}, the start date of the batch. {mayFee ? 'Enter one here: it is for this batch only.' : 'Ask someone who may enter fees.'}
           </Notice>
         </div>
       ) : null}
       <div className="form-grid" style={{ marginTop: 14 }}>
-        <TextField form={form} name="fee_per_student" label="Course fee per student (₹)" required disabled={!mayFee} inputMode="decimal" maxLength={15} hint={now && now.pricing_method !== 'PER_CANDIDATE' ? `Charged ${unit(now)}.` : undefined} />
+        <TextField form={form} name="fee_per_student" label="Course fee per student (₹)" required disabled={!mayFee} inputMode="decimal" maxLength={15} hint={(own ?? now) && (own ?? now)!.pricing_method !== 'PER_CANDIDATE' ? `Charged ${unit((own ?? now)!)}.` : undefined} />
         <SelectField form={form} name="gst" label="GST treatment" required disabled={!mayFee} options={[{ value: 'TAXABLE', label: 'Taxable' }, { value: 'EXEMPT', label: 'Exempt' }, { value: 'NOT_APPLICABLE', label: 'Not applicable' }]} />
         {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required disabled={!mayFee} inputMode="decimal" maxLength={6} /> : null}
         {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" disabled={!mayFee} /> : null}
@@ -222,14 +234,14 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
       <div style={{ marginTop: 14 }}>
         {newFee && v.fee_per_student.trim() ? (
           <Notice tone="info">
-            The fee goes by the course: from {date(b.start_date)} this is the fee of {b.course_name} under {name} for batches that are not configured yet. Batches already configured keep theirs.
+            This fee is for this batch only. {now ? `The course fee of ${b.course_name} under ${name} stays ${feeText(now)}.` : 'No fee is saved for the course.'}
           </Notice>
         ) : null}
-        {other && inForce(b.annexure_type_id) ? (
-          <Notice tone="info">
-            {b.course_name} then has a fee under two Annexures, so its next batches wait until someone chooses one. If {b.annexure_name} was wrong for the whole course, switch its fee off under{' '}
-            <Link to={`/config/financials?course_id=${b.course_id}`}>Course Fees and GST</Link>.
-          </Notice>
+        {courseFee ? <Notice tone="info">The batch goes back to the fee of {b.course_name}.</Notice> : null}
+        {own && now && !courseFee && !isFee(now) ? (
+          <button type="button" className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => take(now)}>
+            Use the course fee: {feeText(now)}
+          </button>
         ) : null}
       </div>
       <div className="form-grid" style={{ marginTop: 14 }}>
