@@ -152,7 +152,7 @@ export interface LobbyBatch {
   suggested_engagement_order: string | null;
   suggested_from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null;
   configured:
-    | (Pick<FinancialTerms, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
+    | (Pick<FinancialTerms, 'own_fee' | 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & {
         revision: number;
         at: string;
         by: string | null;
@@ -325,7 +325,9 @@ export interface Conflict {
   resolution_note: string | null;
 }
 export interface FinancialTerms {
-  version: number;
+  /* null and own_fee: the fee is of this batch alone, not of its course. */
+  version: number | null;
+  own_fee?: boolean;
   gst_rate: string;
   tax_treatment: string;
   pricing_method: string;
