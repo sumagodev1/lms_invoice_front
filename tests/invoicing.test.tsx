@@ -224,7 +224,7 @@ describe('the table of courses and milestones', () => {
   const amounts = (n: number) => ({ taxable: `${n * 5000}.00`, gst: `${n * 900}.00`, total: `${n * 5900}.00` });
   const milestone = (n: number, over: object = {}) => ({
     id: `m${n}`, sequence: n, code: `M${n}`, name: ['First day', 'Fifteenth day', 'Placement'][n - 1], percentage: ['50.00', '40.00', '10.00'][n - 1], status: 'NOT_DUE', can_generate: false,
-    blockers: ['Not due before 15/01/2027'], expected_date: '2027-01-15', invoice_quantity: 30, not_eligible_reason: null, amounts: amounts(30), quantity_change: null, invoice: null, ...over,
+    blockers: ['Not due before 15/01/2099'], expected_date: '2099-01-15', invoice_quantity: 30, not_eligible_reason: null, amounts: amounts(30), quantity_change: null, invoice: null, ...over,
   });
   const course = (milestones: object[], over: object = {}) => ({
     id: 'b1', name: 'Batch 1', external_code: 'IPP-B-0001', external_started_at: '2027-01-01T05:00:00.000Z', status: 'APPROVED', program_name: 'Program', course_name: 'Web Development', annexure_code: 'ANNEXURE_3', annexure_name: 'Annexure 3', batch_quantity: 30, approved_quantity: 28,
@@ -255,7 +255,7 @@ describe('the table of courses and milestones', () => {
     expect(screen.getByText('Due', { selector: '.badge' })).toHaveClass('red');
     expect(screen.getAllByText('Not Due', { selector: '.badge' })[0]).not.toHaveClass('red');
     expect(second).toBeDisabled();
-    expect(second).toHaveAccessibleDescription('Not due before 15/01/2027');
+    expect(second).toHaveAccessibleDescription('Enabled on 15/01/2099');
     expect(screen.getAllByText('₹1,77,000.00')).toHaveLength(4);
     /* Another Annexure may have fewer milestones. */
     expect(screen.getAllByText('No milestone')).toHaveLength(2);
@@ -388,6 +388,22 @@ describe('the table of courses and milestones', () => {
     expect(await screen.findByText('Invoice regenerated: INV/2')).toBeInTheDocument();
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Fee was corrected', expected_total: '236.00' });
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Regenerate invoice/ })).not.toBeInTheDocument());
+  });
+
+  it('says from which day a disabled Generate invoice is enabled, and what else it waits for', async () => {
+    const end = 'The batch has not ended in IPP yet';
+    serve({ 'GET /auth/me': { data: user }, 'GET /invoicing/batches': { data: [course([
+      milestone(1, { expected_date: '2099-03-29', blockers: [end, 'Not due before 29/03/2099'] }),
+      milestone(2, { status: 'DUE', expected_date: '2026-01-15', blockers: [end] }),
+      milestone(3, { expected_date: null, blockers: ['The expected date cannot be calculated yet', 'Waits for the invoice of M2'] }),
+    ])], meta } });
+    show(<InvoicingGrid />);
+    const button = (n: number) => screen.getByRole('button', { name: `Generate invoice: M${n}, Batch 1` });
+    await screen.findByText('Enabled on 29/03/2099');
+    for (const n of [1, 2, 3]) expect(button(n)).toBeDisabled();
+    expect(button(1)).toHaveAccessibleDescription(/^Enabled on 29\/03\/2099, if by then this is done:\s*The batch has not ended in IPP yet$/);
+    expect(button(2)).toHaveAccessibleDescription(/^Date reached: 15\/01\/2026\. Enabled once this is done:\s*The batch has not ended in IPP yet$/);
+    expect(button(3)).toHaveAccessibleDescription('The expected date cannot be calculated yet and 1 more');
   });
 
   it('only shows the figures to a role that may only look', async () => {

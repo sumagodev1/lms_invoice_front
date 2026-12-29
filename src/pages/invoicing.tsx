@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { FormDialog, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, listed, pct } from '../format';
+import { count, date, dateTime, inr, label, listed, pct, today } from '../format';
 import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
 import type { Client, GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
@@ -146,6 +146,9 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
   const can = useCan();
   const why = useId();
   const mayRegenerate = useMayRegenerate();
+  /* The day Generate invoice is enabled comes first; what else it waits for follows. */
+  const day = b.status === 'APPROVED' ? m.expected_date : null;
+  const waits = day ? m.blockers.filter((x) => !x.startsWith('Not due before ')) : m.blockers;
   const of = `${m.code}, ${b.name}`;
   const change = m.quantity_change;
   const log = change ? (
@@ -229,8 +232,15 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
           {log}
           {!m.can_generate && m.blockers.length ? (
             <p id={why} className="ms-why" title={m.blockers.join('\n')}>
-              {m.blockers[0]}
-              {m.blockers.length > 1 ? ` and ${m.blockers.length - 1} more` : ''}
+              {day ? (
+                <>
+                  {day > today() ? <b>Enabled on {date(day)}</b> : <>Date reached: {date(day)}</>}
+                  {waits.length ? (day > today() ? ', if by then this is done:' : '. Enabled once this is done:') : ''}
+                  {waits.length ? <br /> : null}
+                </>
+              ) : null}
+              {waits[0]}
+              {waits.length > 1 ? ` and ${waits.length - 1} more` : ''}
               {m.status === 'DUE' && m.blockers.some((x) => /^placement|document/i.test(x)) && can('batches.view') && can('verifications.create') ? (
                 <>
                   {'. '}
