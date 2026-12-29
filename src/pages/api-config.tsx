@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CheckField, ConfirmDialog, Field, FormBox, orNull, SelectField, TextField, useForm, whole, type Form } from '../components/form';
-import { valueText } from '../components/history';
+import { Change, valueText } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Modal, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, fieldLabel, label } from '../format';
-import { countsChanged, useAction, useLoad } from '../hooks';
+import { actionLabel, count, date, dateTime, fieldLabel, label } from '../format';
+import { countsChanged, useAction, useEveryMinute, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { ApiConfig, SyncLog } from '../types';
 
@@ -44,7 +44,58 @@ export function ApiList() {
           />
         )}
       </Ready>
+      <div style={{ marginTop: 18 }}>
+        <CallLog />
+      </div>
     </>
+  );
+}
+
+/* What a call found, in a few words. */
+export const found = (l: Pick<SyncLog, 'status' | 'created' | 'updated' | 'conflicts' | 'error_message'>) =>
+  l.status === 'RUNNING'
+    ? 'Still running'
+    : l.status === 'FAILED'
+    ? (l.error_message ?? 'The call failed')
+    : [l.created ? `${count(l.created)} new` : '', l.updated ? `${count(l.updated)} updated` : '', l.conflicts ? `${count(l.conflicts)} to review` : ''].filter(Boolean).join(', ') || 'No change';
+
+/* When the API was called and what each call changed; a call every minute mostly changes nothing, so those are left out at first. */
+function CallLog() {
+  const [all, setAll] = useState(false);
+  const logs = useLoad<SyncLog[]>('/api-sync-logs', { changes: !all, limit: 50 });
+  const [open, setOpen] = useState<string | null>(null);
+  useEveryMinute(logs.reload, !open);
+  return (
+    <Card
+      title="Call log"
+      sub={all ? 'The last 50 calls.' : 'The last 50 calls that changed something or failed.'}
+      flush
+      actions={
+        <button type="button" className="btn ghost sm" aria-pressed={all} onClick={() => setAll(!all)}>
+          {all ? 'Only with changes' : 'Show all calls'}
+        </button>
+      }
+    >
+      <Ready of={logs}>
+        {(rows) => (
+          <Table
+            caption="Call log"
+            rows={rows}
+            rowKey={(l) => l.id}
+            empty={all ? 'The API has not been called yet.' : 'No call has changed anything yet.'}
+            columns={[
+              { key: 'when', label: 'Called', nowrap: true, cell: (l) => dateTime(l.started_at) },
+              { key: 'name', label: 'Connection', cell: (l) => (<>{l.configuration_name}<small>{l.triggered_by_name ?? (l.trigger === 'MANUAL' ? 'By hand' : 'Schedule')}</small></>) },
+              { key: 'status', label: 'Result', cell: (l) => <Badge status={l.status} /> },
+              { key: 'received', label: 'Received', num: true, cell: (l) => count(l.records_received) },
+              { key: 'found', label: 'Changes', cell: found },
+              { key: 'open', label: 'Details', cell: (l) => <button type="button" className="link-btn" aria-label={`Details of the call on ${dateTime(l.started_at)}`} onClick={() => setOpen(l.id)}>Open</button> },
+            ]}
+          />
+        )}
+      </Ready>
+      {open ? <LogDialog id={open} onClose={() => setOpen(null)} /> : null}
+    </Card>
   );
 }
 
@@ -593,7 +644,12 @@ function Tested({ r, mapping, children }: { r: TestResult; mapping: Record<strin
   );
 }
 
+const CHANGED: Record<string, string> = {
+  'batch.sync_create': 'New batch', 'batch.sync_update': 'Updated', 'batch.students_from_api': 'Number of students changed', 'batch.end_from_api': 'Batch ended', 'batch.centre_from_api': 'Centre changed',
+  'batch_conflict.open': 'Different there: to review, nothing changed here',
+};
 function LogDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const can = useCan();
   const log = useLoad<SyncLog>(`/api-sync-logs/${id}`);
   return (
     <Modal title="Synchronization" onClose={onClose} size="wide">
@@ -611,6 +667,18 @@ function LogDialog({ id, onClose }: { id: string; onClose: () => void }) {
               ]}
             />
             {l.error_message ? <p style={{ marginTop: 14 }}>{l.error_message}</p> : null}
+            <h3 style={{ margin: '18px 0 8px' }}>What changed</h3>
+            <Table
+              caption="What changed"
+              rows={l.changes ?? []}
+              rowKey={(x) => String(x.id)}
+              empty="Nothing."
+              columns={[
+                { key: 'batch', label: 'Batch', cell: (x) => (<>{x.batch_id && can('batches.view') ? <Link to={`/batches/${x.batch_id}`}>{x.batch_name ?? 'Batch'}</Link> : (x.batch_name ?? '–')}<small>{x.external_code}</small></>) },
+                { key: 'what', label: 'What', cell: (x) => CHANGED[x.action] ?? actionLabel(x.action) },
+                { key: 'change', label: 'Change', cell: (x) => <Change before={x.before} after={x.after} /> },
+              ]}
+            />
             <h3 style={{ margin: '18px 0 8px' }}>Records skipped or with a warning</h3>
             <Table
               caption="Records skipped or with a warning"

@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { ApiNew, ApiPage, split } from '../src/pages/api-config';
+import { ApiList, ApiNew, ApiPage, split } from '../src/pages/api-config';
 import { person, refused, sent, serve, show, type Call } from './server';
 
 const keeper = person('Asha', 'api_config.view', 'api_config.configure', 'api_config.sync');
@@ -36,6 +36,29 @@ const page = (at: string, config = saved, routes = {}) => {
   show(<Routes><Route path="/config/api/new" element={<ApiNew />} /><Route path="/config/api/:id" element={<ApiPage />} /></Routes>, at);
   return calls;
 };
+
+it('lists the calls that changed something, all of them on request, and what one changed', async () => {
+  const call = (id: string, over: object = {}) => ({ id, configuration_name: 'IPP', trigger: 'SCHEDULED', status: 'SUCCESS', started_at: '2026-12-29T05:00:00.000Z', finished_at: '2026-12-29T05:00:01.000Z', records_received: 26, created: 0, updated: 0, unchanged: 26, skipped: 0, conflicts: 0, error_message: null, triggered_by_name: null, ...over });
+  const changed = call('l1', { updated: 1, conflicts: 2 });
+  const calls = serve({
+    'GET /auth/me': { data: keeper },
+    'GET /api-configs': { data: [saved] },
+    'GET /api-sync-logs': (c: Call) => ({ data: c.query.changes === 'true' ? [changed] : [call('l2'), changed] }),
+    'GET /api-sync-logs/l1': { data: { ...changed, errors: [], changes: [{ id: 1, action: 'batch.students_from_api', batch_id: 'b1', batch_name: 'Batch 1', external_code: 'IPP-B-1', before: { approved_quantity: 28 }, after: { approved_quantity: 27 } }] } },
+  });
+  show(<ApiList />);
+  const table = () => within(screen.getByRole('table', { name: 'Call log' }));
+  expect(await screen.findByText('1 updated, 2 to review')).toBeInTheDocument();
+  expect(table().queryByText('No change')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Show all calls' }));
+  expect(await screen.findByText('No change')).toBeInTheDocument();
+  await userEvent.click(table().getAllByRole('button', { name: /^Details of the call/ })[1]!);
+  const dialog = within(await screen.findByRole('dialog', { name: 'Synchronization' }));
+  expect(await dialog.findByText('Number of students changed')).toBeInTheDocument();
+  expect(dialog.getByText('28')).toBeInTheDocument();
+  expect(dialog.getByText('27')).toBeInTheDocument();
+  expect(calls.filter((c) => c.path.includes('/api-sync-logs/')).length).toBe(1);
+});
 
 it('the address is kept as server and path; what stands behind it becomes a parameter', () => {
   expect(split(`${ADDRESS}?started_from=2026-12-01&x=1`, [{ name: 'x', value: '2' }])).toEqual({

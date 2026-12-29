@@ -784,6 +784,9 @@ export interface SyncLog {
   error_message: string | null;
   triggered_by_name: string | null;
   errors?: { record: string; level: 'skipped' | 'warning'; message: string }[];
+  configuration_name?: string;
+  /* What it changed, from the audit log; only when one call is opened. */
+  changes?: { id: number; action: string; batch_id: string | null; batch_name: string | null; external_code: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null }[];
 }
 
 /* ── Dashboards and reports ────────────────────────────────────────────────────────────────────────────────────────── */
