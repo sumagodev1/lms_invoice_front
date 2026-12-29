@@ -147,3 +147,9 @@ export const addressLines = (address: string, most = 40): string[] =>
       }
       return out;
     });
+
+/* A batch as every page names it: its batch id first, which identifies it (IPP-B-0043), then its name. */
+export const batchText = (b: { external_code?: string | null; name?: string | null; batch_name?: string | null }, without = ''): string =>
+  [b.external_code, b.name ?? b.batch_name].filter(Boolean).join(' · ') || without;
+/* What finds this batch alone in a search: its batch id, else its name. */
+export const batchSearch = (b: { external_code?: string | null; name?: string | null }): string => encodeURIComponent(b.external_code || b.name || '');

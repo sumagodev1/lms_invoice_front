@@ -4,7 +4,7 @@ import { DownloadButton, fileSize, UploadButton } from '../components/files';
 import { FormDialog, orNull, ReasonDialog, TextField, useForm, whole } from '../components/form';
 import { Pick } from '../components/filters';
 import { Badge, Card, Details, Notice, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, label, pct, today } from '../format';
+import { batchText, count, date, dateTime, label, pct, today } from '../format';
 import { useLoad } from '../hooks';
 import { useCan, useSession } from '../session';
 import type { Batch, StoredDocument, Verification } from '../types';
@@ -186,7 +186,7 @@ function Submit({ batch, onClose, onDone }: { batch: Batch; onClose: () => void;
   const v = form.values;
   return (
     <FormDialog
-      title={`Placement of ${batch.name}`}
+      title={`Placement of ${batchText(batch)}`}
       form={form}
       saveLabel="Submit"
       onClose={onClose}

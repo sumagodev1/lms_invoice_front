@@ -5,7 +5,7 @@ import { Bars, ChartCard, Columns, SERIES, Stacks, type Group } from '../compone
 import { FilterBar } from '../components/filters';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, Tabs } from '../components/ui';
-import { count, date, inr, label, listed, month, pct } from '../format';
+import { batchText, count, date, inr, label, listed, month, pct } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type {
@@ -243,7 +243,7 @@ function Batches({ query, page, onPage }: Paged) {
             empty={NOTHING}
             total={{ batch: 'Total', ...sumOf(meta?.totals) }}
             columns={[
-              { key: 'batch', label: 'Batch', cell: (b) => (<><Link to={`/dashboard/batches/${b.batch_id}`}>{b.batch_name}</Link><small>{listed(b.course_name, b.centre_name)}</small></>) },
+              { key: 'batch', label: 'Batch', cell: (b) => (<><Link to={`/dashboard/batches/${b.batch_id}`}>{batchText(b)}</Link><small>{listed(b.course_name, b.centre_name)}</small></>) },
               { key: 'program', label: 'Program', cell: (b) => (<>{b.program_name}<small>{b.annexure_name}</small></>) },
               { key: 'students', label: 'Students', num: true, cell: (b) => (<>{count(b.student_quantity)}{b.approved_quantity !== null ? <small>{count(b.approved_quantity)} approved</small> : null}</>) },
               ...moneyColumns<DashBatch>(),
@@ -338,7 +338,7 @@ function Quantities({ query, page, onPage }: Paged) {
             rowKey={(b) => b.batch_id}
             empty={NOTHING}
             columns={[
-              { key: 'batch', label: 'Batch', cell: (b) => (<><b>{b.batch_name}</b><small>{listed(b.course_name, b.centre_name)}</small></>) },
+              { key: 'batch', label: 'Batch', cell: (b) => (<><b>{batchText(b)}</b><small>{listed(b.course_name, b.centre_name)}</small></>) },
               { key: 'program', label: 'Program', cell: (b) => b.program_name },
               { key: 'original', label: 'Original quantity', num: true, cell: (b) => count(b.original_quantity) },
               { key: 'approved', label: 'Approved', num: true, cell: (b) => count(b.approved_quantity) },
@@ -387,7 +387,7 @@ const MilestoneTable = ({ rows, caption, empty, inBatch }: { rows: DashMilestone
                 label: 'Batch',
                 cell: (m: DashMilestone) => (
                   <>
-                    {can('management_dashboard.view_batches') && can('management_dashboard.view') ? <Link to={`/dashboard/batches/${m.batch_id}`}>{m.batch_name}</Link> : <b>{m.batch_name}</b>}
+                    {can('management_dashboard.view_batches') && can('management_dashboard.view') ? <Link to={`/dashboard/batches/${m.batch_id}`}>{batchText(m)}</Link> : <b>{batchText(m)}</b>}
                     <small>{listed(m.course_name, m.centre_name)}</small>
                   </>
                 ),
@@ -451,7 +451,7 @@ const ReceivableTable = ({ rows, empty }: { rows: Receivable[]; empty: string })
       rowKey={(r) => r.milestone_id}
       empty={empty}
       columns={[
-        { key: 'batch', label: 'Batch', cell: (r) => (<>{can('management_dashboard.view_batches') && can('management_dashboard.view') ? <Link to={`/dashboard/batches/${r.batch_id}`}>{r.batch_name}</Link> : <b>{r.batch_name}</b>}<small>{r.course_name}</small></>) },
+        { key: 'batch', label: 'Batch', cell: (r) => (<>{can('management_dashboard.view_batches') && can('management_dashboard.view') ? <Link to={`/dashboard/batches/${r.batch_id}`}>{batchText(r)}</Link> : <b>{batchText(r)}</b>}<small>{r.course_name}</small></>) },
         { key: 'milestone', label: 'Milestone', cell: (r) => (<>{r.milestone_code}<small>{r.milestone_name}</small></>) },
         { key: 'due', label: 'Expected by', nowrap: true, cell: (r) => date(r.expected_due_date) },
         { key: 'quantity', label: 'Students', num: true, cell: (r) => count(r.expected_student_quantity) },
@@ -535,7 +535,7 @@ export function DashboardBatch() {
       {(d) => (
         <>
           <PageHead
-            title={d.batch.name}
+            title={batchText(d.batch)}
             sub={`${d.batch.course_name}, ${d.batch.program_name}`}
             back={{ to: '/dashboard?tab=batches', label: 'Management dashboard' }}
             actions={

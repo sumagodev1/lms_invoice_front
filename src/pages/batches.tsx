@@ -8,7 +8,7 @@ import { ConfirmDialog, FormBox, orNull, ReasonDialog, SelectField, TextField, u
 import { HistoryTable, valueText } from '../components/history';
 import { Pager, Table } from '../components/table';
 import { Badge, Card, Details, Icon, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
-import { count, date, dateTime, fieldLabel, inr, label, listed, pct } from '../format';
+import { batchSearch, batchText, count, date, dateTime, fieldLabel, inr, label, listed, pct } from '../format';
 import { useAction, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { AnnexureType, Batch, BatchListRow, BatchMilestone, Centre, Client, Conflict, Course, HistoryRow, Program, PurchaseOrder } from '../types';
@@ -58,7 +58,7 @@ export function BatchList() {
                   label: 'Batch',
                   cell: (b) => (
                     <>
-                      <Link to={`/batches/${b.id}`}>{b.name}</Link>
+                      <Link to={`/batches/${b.id}`}>{batchText(b)}</Link>
                       {b.centre_name ? <small>{b.centre_name}</small> : null}
                       {b.open_conflicts ? (
                         <small>
@@ -130,7 +130,7 @@ export function BatchPage() {
       {(b) => (
         <>
           <PageHead
-            title={b.name}
+            title={batchText(b)}
             sub={`${b.course_name ?? 'No course yet'}, ${b.program_name ?? 'no program yet'}`}
             back={{ to: '/batches', label: 'Batches' }}
             actions={<BatchActions b={b} ask={setDialog} />}
@@ -174,7 +174,7 @@ export function BatchPage() {
           {dialog?.is === 'approve' ? (
             <ConfirmDialog title="Approve this batch?" yes="Approve batch" onClose={close} save={() => send(`/batches/${b.id}/approve`)}>
               <p>
-                {b.name} enters the invoicing workflow. Its milestones are created from the configuration in force on its start date ({date(b.start_date)}).
+                {batchText(b)} enters the invoicing workflow. Its milestones are created from the configuration in force on its start date ({date(b.start_date)}).
               </p>
               <p>After approval the program, course, Annexure and batch quantity can no longer be changed.</p>
             </ConfirmDialog>
@@ -190,12 +190,12 @@ export function BatchPage() {
                 go('/batches', { replace: true });
               }}
             >
-              <p>{b.name} is a draft: no purchase order, milestone or invoice depends on it. It disappears from the list.</p>
+              <p>{batchText(b)} is a draft: no purchase order, milestone or invoice depends on it. It disappears from the list.</p>
             </ConfirmDialog>
           ) : null}
           {dialog?.is === 'cancel' ? (
             <ReasonDialog
-              title={`Cancel ${b.name}`}
+              title={`Cancel ${batchText(b)}`}
               text="The batch stays in the history and nothing more can be invoiced for it. This cannot be taken back."
               saveLabel="Cancel batch"
               danger
@@ -255,7 +255,7 @@ function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
     <>
       <Badge status={b.status} />
       {approved && can('invoices.view') && b.milestones.length ? (
-        <Link className="btn ghost" to={`/invoicing/batches?search=${encodeURIComponent(b.name)}`}>
+        <Link className="btn ghost" to={`/invoicing/batches?search=${batchSearch(b)}`}>
           Invoicing
         </Link>
       ) : null}
@@ -505,7 +505,7 @@ function Orders({ batch }: { batch: Batch }) {
           }}
         >
           <p>
-            {batch.name} gets a numbered purchase order{template.data?.template_name ? ` from the template ${template.data.template_name}` : ''}. An issued PO is never changed; it can only be cancelled with a reason.
+            {batchText(batch)} gets a numbered purchase order{template.data?.template_name ? ` from the template ${template.data.template_name}` : ''}. An issued PO is never changed; it can only be cancelled with a reason.
           </p>
         </ConfirmDialog>
       ) : null}
@@ -557,7 +557,7 @@ export function BatchEdit() {
     <Ready of={batch}>
       {(b) => (
         <>
-          <PageHead title={`Edit ${b.name}`} back={{ to: `/batches/${b.id}`, label: b.name }} />
+          <PageHead title={`Edit ${batchText(b)}`} back={{ to: `/batches/${b.id}`, label: batchText(b) }} />
           {b.status === 'CANCELLED' ? (
             <Notice tone="info">This batch is cancelled and can no longer be changed.</Notice>
           ) : b.status === 'APPROVED' && b.snapshot && !sure ? (

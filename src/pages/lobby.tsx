@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table } from '../components/table';
 import { Badge, Details, Notice, PageHead, Ready, Tabs, useToast } from '../components/ui';
-import { count, date, dateTime, listed } from '../format';
+import { batchText, count, date, dateTime, listed } from '../format';
 import { countsChanged, useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import { EMPTY_FEE, FeeFields, feeBody } from './financials';
@@ -25,7 +25,7 @@ export function LobbyPage() {
   const filters = useFilters(['state', 'search', 'centre_id']);
   const list = useLoad<LobbyBatch[]>('/lobby', { ...filters.values, page: filters.page });
   const counts = useLoad<{ waiting: number; configured: number }>('/lobby/count');
-  const [ask, setAsk] = useState<{ is: 'course' | 'annexure' | 'choose' | 'change'; b: LobbyBatch } | null>(null);
+  const [ask, setAsk] = useState<{ is: 'annexure' | 'choose' | 'change'; b: LobbyBatch } | null>(null);
   const done = (message: string) => {
     toast(message);
     list.reload();
@@ -58,10 +58,10 @@ export function LobbyPage() {
       <Source none={counts.data !== null && counts.data.waiting + counts.data.configured === 0} />
       {counts.data?.waiting ? (
         <p className="hint" style={{ margin: '0 0 12px' }}>
-          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it; once per course. <b>Configure</b>: the Annexure, fee and engagement order, asked for every batch. The first fee of a course is kept for the course; another one entered for a later batch is of that batch alone.
+          <b>Configure</b>: the Annexure, fee and engagement order, asked for every batch. The first fee of a course is kept for the course; another one entered for a later batch is of that batch alone.
         </p>
       ) : null}
-      <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch, course or centre" />
+      <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch ID, name, course or centre" />
       <Ready of={list}>
         {(rows, meta) => (
           <>
@@ -79,7 +79,7 @@ export function LobbyPage() {
                     : 'No course has started yet. One that starts in the other system appears here by itself.'
               }
               columns={[
-                { key: 'name', label: 'Batch', cell: (b) => (<><Link to={`/batches/${b.id}`}>{b.name ?? 'Batch without a name'}</Link><small>{listed(b.external_code, b.centre_name)}</small></>) },
+                { key: 'name', label: 'Batch', cell: (b) => (<><Link to={`/batches/${b.id}`}>{batchText(b, 'Batch without a name')}</Link><small>{b.centre_name}</small></>) },
                 { key: 'course', label: 'Course', cell: (b) => (<>{b.course_name ?? b.external_course?.name ?? '–'}<small>{b.program_name}</small></>) },
                 { key: 'dates', label: 'Start and end', nowrap: true, cell: (b) => (<>{date(b.start_date)}<small>{listed(date(b.end_date), b.external_ended_at && 'ended')}</small></>) },
                 { key: 'students', label: 'Students', num: true, cell: (b) => (<>{count(b.approved_quantity ?? b.batch_quantity)}{b.approved_quantity !== null && b.batch_quantity !== null ? <small>of {count(b.batch_quantity)}</small> : null}</>) },
@@ -110,7 +110,6 @@ export function LobbyPage() {
             />
             <Pager meta={meta} onPage={filters.setPage} />
             {ask?.is === 'change' ? <ChangeConfiguration id={ask.b.id} onClose={() => setAsk(null)} done={done} /> : null}
-            {ask?.is === 'course' ? <ConfirmCourse b={ask.b} onClose={() => setAsk(null)} done={done} /> : null}
             {ask?.is === 'annexure' ? (
               <Configure b={ask.b} from={ask.b.waiting_from ?? ask.b.start_date ?? ''} onClose={() => setAsk(null)} done={done} />
             ) : null}
@@ -157,14 +156,14 @@ function Source({ none }: { none: boolean }) {
 }
 
 /* The one thing to do next, for whom may do it. */
-function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose' | 'change') => void }) {
+function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'annexure' | 'choose' | 'change') => void }) {
   const can = useCan();
   if (b.state === 'CONFIGURED')
     return (
       <div className="row-actions">
         <Badge status="ACTIVE">Already configured</Badge>
         {can('financial_config.activate') ? (
-          <button type="button" className="btn ghost sm" onClick={() => ask('change')} aria-label={`Change: ${b.name}`}>
+          <button type="button" className="btn ghost sm" onClick={() => ask('change')} aria-label={`Change: ${batchText(b)}`}>
             Change
           </button>
         ) : (
@@ -174,19 +173,19 @@ function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'ch
     );
   const code = b.needs[0]?.code;
   const button = (is: Parameters<typeof ask>[0], text: string) => (
-    <button type="button" className="btn sm" onClick={() => ask(is)} aria-label={`${text}: ${b.name}`}>
+    <button type="button" className="btn sm" onClick={() => ask(is)} aria-label={`${text}: ${batchText(b)}`}>
       {text}
     </button>
   );
   const link = (to: string, text: string) => (
-    <Link className="btn sm" to={to} aria-label={`${text}: ${b.name}`}>
+    <Link className="btn sm" to={to} aria-label={`${text}: ${batchText(b)}`}>
       {text}
     </Link>
   );
   const others = <span className="muted small">Waits for someone who may do this.</span>;
   if (code === 'STUDENTS') return <span className="muted small">Comes by itself with the next answer.</span>;
-  if (!code) return <Link className="btn ghost sm" to={`/batches/${b.id}`} aria-label={`Open: ${b.name}`}>Open</Link>;
-  if (code === 'COURSE') return !can('batches.edit') ? others : b.external_course ? button('course', 'Confirm course') : link(`/batches/${b.id}/edit`, 'Choose course');
+  if (!code) return <Link className="btn ghost sm" to={`/batches/${b.id}`} aria-label={`Open: ${batchText(b)}`}>Open</Link>;
+  if (code === 'COURSE') return !can('batches.edit') ? others : link(`/batches/${b.id}/edit`, 'Choose course');
   const mayConfigure = can('financial_config.configure') && can('financial_config.activate');
   /* Configure asks for the Annexure too. */
   if (code === 'ANNEXURE_CHOICE' && mayConfigure && b.needs.some((n) => n.code === 'CONFIGURE')) return button('annexure', 'Configure');
@@ -269,7 +268,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   };
   return (
     <FormDialog
-      title={`Configure ${b.name ?? b.course_name}`}
+      title={`Configure ${batchText(b, b.course_name ?? '')}`}
       form={form}
       size="full"
       saveLabel="Save and start"
@@ -287,14 +286,14 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       <div className="dialog-text">
         <p>
           The Annexure decides when each invoice is due, the fee what it amounts to.{' '}
-          Save and start configures {b.name} alone.{' '}
+          Save and start configures {batchText(b)} alone.{' '}
           {oneBatch ? `The fee entered here is for this batch only: the fee of ${b.course_name} and its other batches stay as they are.` : `The fee is kept for ${b.course_name}; its next batches are asked for theirs.`}
         </p>
       </div>
       <h3>Batch</h3>
       <Details
         items={[
-          ['Batch', listed(b.name, b.external_code)],
+          ['Batch', batchText(b)],
           ['Course', b.course_name],
           ['Program', b.program_name],
           ['Centre', listed(b.centre_name, b.district_name)],
@@ -345,7 +344,7 @@ function Choose({ b, onClose, done }: DialogProps) {
   const form = useForm({ annexure_type_id: '' });
   return (
     <FormDialog
-      title={`Annexure of ${b.name}`}
+      title={`Annexure of ${batchText(b)}`}
       form={form}
       saveLabel="Save"
       onClose={onClose}
@@ -355,52 +354,6 @@ function Choose({ b, onClose, done }: DialogProps) {
       <div className="dialog-text">{b.course_name} has a fee for more than one Annexure, so each of its batches is told which one it follows.</div>
       <SelectField form={form} name="annexure_type_id" label="Annexure" required empty="Choose the Annexure" options={(course.data?.annexures ?? []).map((a) => ({ value: a.id, label: a.name }))} />
       <Terms b={b} annexure={form.values.annexure_type_id} />
-    </FormDialog>
-  );
-}
-
-/* ── Which course of here it is ────────────────────────────────────────────────────────────────────────────────────── */
-const named = (c: { name: string; code: string | null; category: string | null }) => [c.name, [c.code, c.category].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
-
-function ConfirmCourse({ b, onClose, done }: DialogProps) {
-  const can = useCan();
-  const courses = useLoad<Course[]>('/courses', { program_id: b.program_id, is_active: true });
-  const there = b.external_course;
-  const mayAdd = can('masters.create');
-  /* A new course of the same name is told apart by the centre it came from. */
-  const form = useForm({ course_id: b.suggestions[0]?.id ?? '', name: there?.name ?? '' });
-  const v = form.values;
-  const add = v.course_id === 'new';
-  return (
-    <FormDialog
-      title={`Which course is "${there?.name ?? '–'}"?`}
-      form={form}
-      saveLabel="Confirm"
-      onClose={onClose}
-      check={(x): Record<string, string> => (x.course_id ? {} : { course_id: 'Choose a course' })}
-      save={async () => done((await api.post(`/lobby/${b.id}/course`, add ? { new_course: { name: v.name, category: b.centre_name } } : { course_id: v.course_id })).message)}
-    >
-      <div className="dialog-text">
-        <p>
-          The other system calls it {there?.name ?? '–'}
-          {there?.code ? ` (${there.code})` : ''}
-          {b.centre_name ? `, at ${b.centre_name}` : ''}. A course of that name is already here: say once whether it is the same, and it is known for all its batches.
-        </p>
-      </div>
-      <SelectField
-        form={form}
-        name="course_id"
-        label="Course here"
-        required
-        empty="Choose a course"
-        options={[...(courses.data ?? b.suggestions).map((c) => ({ value: c.id, label: named(c) })), ...(mayAdd ? [{ value: 'new', label: 'None of these: add it as a new course' }] : [])]}
-        hint="The same course has the same Annexure and fee."
-      />
-      {add ? (
-        <div className="form-grid" style={{ marginTop: 14 }}>
-          <TextField form={form} name="name" label="Course name" required wide maxLength={300} />
-        </div>
-      ) : null}
     </FormDialog>
   );
 }

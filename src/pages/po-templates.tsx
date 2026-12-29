@@ -7,7 +7,7 @@ import { CannotDelete, CheckField, ConfirmDialog, FormBox, FormDialog, orNull, R
 import { HistoryTable } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, dateTime } from '../format';
+import { batchText, count, dateTime } from '../format';
 import { useAction, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { AnnexureType, BatchListRow, HistoryRow, PoContent, PoTemplate, PoTemplateFull, PoTemplateVersion, Program } from '../types';
@@ -435,7 +435,7 @@ function Version({ v, reload }: { v: PoTemplateVersion; reload: () => void }) {
           <Card title="Preview" sub="The PDF as a new PO would look. Nothing is stored or numbered.">
             {batches.data?.length ? (
               <div className="filters">
-                <Pick label="Values from" all="Example values" value={sample} onChange={setSample} options={batches.data.map((b) => ({ value: b.id, label: b.name }))} />
+                <Pick label="Values from" all="Example values" value={sample} onChange={setSample} options={batches.data.map((b) => ({ value: b.id, label: batchText(b) }))} />
               </div>
             ) : null}
             {dirty ? <p className="muted small dialog-text">The preview shows the saved draft, without your latest changes.</p> : null}

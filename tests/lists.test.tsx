@@ -35,7 +35,7 @@ describe('the filters of a list', () => {
     show(<InvoiceList />, '/invoices');
     await screen.findByLabelText('Program');
     const before = sent(calls, 'GET', '/invoices').length;
-    await userEvent.type(screen.getByLabelText('Search invoice or batch'), 'FSD');
+    await userEvent.type(screen.getByLabelText('Search invoice, batch ID or name'), 'FSD');
     await waitFor(() => expect(last(calls)).toMatchObject({ search: 'FSD' }));
     expect(sent(calls, 'GET', '/invoices').length - before).toBe(1);
   });

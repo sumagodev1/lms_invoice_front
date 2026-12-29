@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { ReasonDialog } from '../components/form';
 import { Pager, Table } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, listed } from '../format';
+import { batchText, count, date, dateTime, inr, label, listed } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { PurchaseOrder } from '../types';
@@ -49,7 +49,7 @@ export function PurchaseOrderList() {
               empty={filters.active ? 'No purchase order matches these filters.' : 'No purchase order has been generated yet.'}
               columns={[
                 { key: 'number', label: 'PO number', cell: (p) => (<><Link to={`/purchase-orders/${p.id}`}>{p.po_number}</Link><small>{date(p.po_date)}</small></>) },
-                { key: 'batch', label: 'Batch and course', cell: (p) => (<>{p.batch_name}<small>{listed(p.course_name, p.centre_name)}</small></>) },
+                { key: 'batch', label: 'Batch and course', cell: (p) => (<>{batchText(p)}<small>{listed(p.course_name, p.centre_name)}</small></>) },
                 { key: 'annexure', label: 'Annexure', nowrap: true, cell: (p) => p.annexure_name },
                 { key: 'quantity', label: 'Quantity', num: true, cell: (p) => count(p.quantity) },
                 { key: 'taxable', label: 'Taxable', num: true, cell: (p) => inr(p.taxable_amount) },
@@ -97,7 +97,7 @@ export function PurchaseOrderPage() {
         <>
           <PageHead
             title={p.po_number}
-            sub={`Purchase order of ${date(p.po_date)} for ${p.batch_name}`}
+            sub={`Purchase order of ${date(p.po_date)} for ${batchText(p)}`}
             back={{ to: '/purchase-orders', label: 'Purchase orders' }}
             actions={
               <>
@@ -129,7 +129,7 @@ export function PurchaseOrderPage() {
             <Card title="Purchase order">
               <Details
                 items={[
-                  ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${p.batch_id}`}>{p.batch_name}</Link> : p.batch_name],
+                  ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${p.batch_id}`}>{batchText(p)}</Link> : batchText(p)],
                   ['Course', p.course_name],
                   p.centre_name ? ['Centre', p.centre_name] : null,
                   ['Program', p.program_name],

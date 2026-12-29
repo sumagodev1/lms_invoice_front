@@ -1,17 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, type PageMeta } from '../api';
-import { DownloadButton, PdfDialog } from '../components/files';
+import { InvoiceFiles, InvoicePdf } from '../components/files';
 import { FilterBar } from '../components/filters';
-import { ReasonDialog } from '../components/form';
+import { FormDialog, ReasonDialog, TextField, useForm, type Form } from '../components/form';
 import { HistoryTable } from '../components/history';
 import { InvoiceSheet } from '../components/invoice-sheet';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, listed, pct } from '../format';
+import { batchText, count, date, dateTime, inr, label, listed, pct, today } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { HistoryRow, Invoice, InvoiceFull, Payment, Regeneration } from '../types';
+import type { HistoryRow, Invoice, InvoiceFull, NextInvoice, Payment, Regeneration } from '../types';
 import { AddPayment, PaymentTable } from './payments';
 
 /* An invoice's badge: cancelled, or where its payment stands. */
@@ -22,7 +22,7 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
   const can = useCan();
   const [pdf, setPdf] = useState<Invoice | null>(null);
   const batch: Column<Invoice>[] = [
-    { key: 'batch', label: 'Batch and course', cell: (i) => (<>{i.batch_name}<small>{listed(i.course_name, i.centre_name)}</small></>) },
+    { key: 'batch', label: 'Batch and course', cell: (i) => (<>{batchText(i)}<small>{listed(i.course_name, i.centre_name)}</small></>) },
     { key: 'milestone', label: 'Milestone', nowrap: true, cell: (i) => (<>{i.milestone_code} {pct(i.percentage)}<small>{i.annexure_name}</small></>) },
   ];
   return (
@@ -54,7 +54,7 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
                       <button type="button" className="btn ghost sm" onClick={() => setPdf(i)}>
                         View
                       </button>
-                      <DownloadButton path={`/invoices/${i.id}/download`} icon={`Download ${i.invoice_number}`} />
+                      <InvoiceFiles id={i.id} of={i.invoice_number} />
                     </div>
                   ),
                 },
@@ -62,7 +62,7 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
             : []),
         ]}
       />
-      {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
+      {pdf ? <InvoicePdf i={pdf} onClose={() => setPdf(null)} /> : null}
     </>
   );
 }
@@ -77,7 +77,7 @@ export function InvoiceList() {
       <FilterBar
         filters={filters}
         show={['search', 'from', 'to', 'program_id', 'course_id', 'centre_id', 'annexure_type_id', 'milestone_code']}
-        searchLabel="Search invoice or batch"
+        searchLabel="Search invoice, batch ID or name"
         dateLabel="Invoice date"
         extra={[{ key: 'payment_status', label: 'Status', all: 'All statuses', options: ['PAYMENT_PENDING', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'CANCELLED'].map((value) => ({ value, label: label(value) })) }]}
       />
@@ -89,6 +89,58 @@ export function InvoiceList() {
           </>
         )}
       </Ready>
+    </>
+  );
+}
+
+/* ── The number and date of an invoice, before it is issued (OPEN_QUESTIONS Q-77) ──────────────────────────────────────── */
+type Numbered = { invoice_number: string; invoice_date: string };
+/*
+ * Filled in with the next number and today. The number follows the financial year of the date until the user types another one.
+ * Only what the user changed is sent: an untouched number is given by the server when it issues, so two users never get the same.
+ */
+export function useNextInvoice<T extends Numbered>(form: Form<T>, milestoneId: string) {
+  const { invoice_number, invoice_date } = form.values;
+  const day = useRef(invoice_date);
+  const next = useLoad<NextInvoice>(`/batch-milestones/${milestoneId}/next-invoice`, /^20\d\d-\d\d-\d\d$/.test(invoice_date) ? { date: invoice_date } : undefined);
+  const given = useRef('');
+  const proposed = next.data?.invoice_number;
+  const { patch } = form;
+  useEffect(() => {
+    if (proposed === undefined || (invoice_number !== given.current && invoice_number !== '')) return;
+    if (invoice_number !== proposed && given.current !== proposed) patch({ invoice_number: proposed } as Partial<T>);
+    given.current = proposed;
+  }, [proposed, invoice_number, patch]);
+  const typed = invoice_number.trim();
+  return {
+    data: next.data,
+    error: next.error,
+    reload: next.reload,
+    body: { ...(typed && typed !== proposed ? { invoice_number: typed } : {}), ...(invoice_date !== day.current ? { invoice_date } : {}) },
+  };
+}
+export const checkNumber = (v: Numbered, next: NextInvoice | null): Record<string, string> => {
+  const wrong: Record<string, string> = {};
+  if (v.invoice_number.trim() ? !/^[A-Za-z0-9/-]{1,16}$/.test(v.invoice_number.trim()) : next) wrong.invoice_number = 'Enter at most 16 characters: letters, digits, / and - (GST rule)';
+  if (!v.invoice_date) wrong.invoice_date = 'Enter the invoice date';
+  else if (next && v.invoice_date > next.latest) wrong.invoice_date = 'The invoice date cannot be after today';
+  else if (next?.earliest && v.invoice_date < next.earliest) wrong.invoice_date = `The invoice date cannot be before ${date(next.earliest)}, the day this milestone was reached`;
+  return wrong;
+};
+export function NumberAndDate<T extends Numbered>({ form, next }: { form: Form<T>; next: ReturnType<typeof useNextInvoice<T>> }) {
+  const f = form as unknown as Form<Numbered>;
+  const typed = f.values.invoice_number.trim();
+  return (
+    <>
+      <TextField
+        form={f}
+        name="invoice_number"
+        label="Invoice No."
+        required
+        maxLength={16}
+        hint={next.error ? next.error.message : next.data && typed && typed !== next.data.invoice_number ? `The next number would be ${next.data.invoice_number}.` : 'The next number. It can be changed; no other invoice may have it.'}
+      />
+      <TextField form={f} name="invoice_date" label="Invoice date" type="date" required hint={next.data?.earliest ? `From ${date(next.data.earliest)} to today. The due date is counted from it.` : 'Not after today. The due date is counted from it.'} />
     </>
   );
 }
@@ -107,12 +159,25 @@ export function OldAmount({ i, r }: { i: Issued; r: Regeneration }) {
     </Notice>
   );
 }
-export function RegenerateDialog({ i, r, onClose, onDone }: { i: Issued; r: Regeneration; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
+export function RegenerateDialog({ milestoneId, i, r, onClose, onDone }: { milestoneId: string; i: Issued; r: Regeneration; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
+  const form = useForm({ reason: '', invoice_number: '', invoice_date: today() });
+  const next = useNextInvoice(form, milestoneId);
   return (
-    <ReasonDialog
+    <FormDialog
       title={`Regenerate ${i.invoice_number}`}
-      text={
-        <>
+      form={form}
+      saveLabel="Regenerate invoice"
+      onClose={onClose}
+      check={(v) => ({ ...checkNumber(v, next.data), ...(v.reason.trim().length < 3 ? { reason: 'Reason is required (at least 3 characters)' } : {}) })}
+      save={async () => {
+        const res = await api.post<Invoice>(`/invoices/${i.id}/regenerate`, { reason: form.values.reason.trim(), expected_total: r.total, ...next.body }).catch((e: unknown) => {
+          next.reload();
+          throw e;
+        });
+        onDone(`${res.message}: ${res.data.invoice_number}`, res.data);
+      }}
+    >
+      <div className="dialog-text">
           <table className="money-sum" aria-label="Before and after">
             <tbody>
               <tr>
@@ -133,16 +198,13 @@ export function RegenerateDialog({ i, r, onClose, onDone }: { i: Issued; r: Rege
               </tr>
             </tbody>
           </table>
-          <p style={{ marginTop: 12 }}>{i.invoice_number} is cancelled and a new invoice is issued at once, with a new number and the date of today. This cannot be undone. Both stay in the history, with your reason and the amounts.</p>
-        </>
-      }
-      saveLabel="Regenerate invoice"
-      onClose={onClose}
-      save={async (reason) => {
-        const res = await api.post<Invoice>(`/invoices/${i.id}/regenerate`, { reason, expected_total: r.total });
-        onDone(`${res.message}: ${res.data.invoice_number}`, res.data);
-      }}
-    />
+          <p style={{ marginTop: 12 }}>{i.invoice_number} is cancelled and a new invoice is issued at once, with the number and date below. This cannot be undone. Both stay in the history, with your reason and the amounts.</p>
+      </div>
+      <div className="form-grid">
+        <NumberAndDate form={form} next={next} />
+        <TextField form={form} name="reason" label="Reason" rows={3} required wide maxLength={1000} />
+      </div>
+    </FormDialog>
   );
 }
 
@@ -172,7 +234,7 @@ export function InvoicePage() {
           <>
             <PageHead
               title={i.invoice_number}
-              sub={`Tax invoice of ${date(i.invoice_date)} for ${i.batch_name}, ${i.milestone_code}`}
+              sub={`Tax invoice of ${date(i.invoice_date)} for ${batchText(i)}, ${i.milestone_code}`}
               back={{ to: '/invoices', label: 'Invoices' }}
               actions={
                 <>
@@ -182,9 +244,7 @@ export function InvoicePage() {
                       <button type="button" className="btn ghost" onClick={() => setDialog('pdf')}>
                         View PDF
                       </button>
-                      <DownloadButton path={`/invoices/${i.id}/download`} className="btn ghost">
-                        Download
-                      </DownloadButton>
+                      <InvoiceFiles id={i.id} className="btn ghost" />
                     </>
                   ) : null}
                   {issued && mayRegenerate(i, i.regenerate) ? (
@@ -245,7 +305,7 @@ export function InvoicePage() {
                 <Card title="Belongs to">
                   <Details
                     items={[
-                      ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${i.batch_id}`}>{i.batch_name}</Link> : i.batch_name],
+                      ['Batch', can('batches.view') ? <Link key="b" to={`/batches/${i.batch_id}`}>{batchText(i)}</Link> : batchText(i)],
                       ['Milestone', <Link key="m" to={`/invoicing/milestones/${i.milestone_id}`}>{`${i.milestone_code}: ${i.milestone_name}, ${pct(i.percentage)}`}</Link>],
                       ['Annexure', i.annexure_name],
                       ['Course', i.course_name],
@@ -268,8 +328,8 @@ export function InvoicePage() {
               </Card>
             ) : null}
             {dialog === 'payment' ? <AddPayment invoice={i} onClose={close} onDone={(m) => { toast(m); reload(); }} /> : null}
-            {dialog === 'pdf' ? <PdfDialog title={`Tax invoice ${i.invoice_number}`} path={`/invoices/${i.id}/download`} query={{ inline: true }} onClose={close} /> : null}
-            {dialog === 'regenerate' && i.regenerate ? <RegenerateDialog i={i} r={i.regenerate} onClose={close} onDone={(m, next) => { toast(m); go(`/invoices/${next.id}`); }} /> : null}
+            {dialog === 'pdf' ? <InvoicePdf i={i} onClose={close} /> : null}
+            {dialog === 'regenerate' && i.regenerate ? <RegenerateDialog milestoneId={i.milestone_id} i={i} r={i.regenerate} onClose={close} onDone={(m, next) => { toast(m); go(`/invoices/${next.id}`); }} /> : null}
             {dialog === 'cancel' ? (
               <ReasonDialog
                 title={`Cancel ${i.invoice_number}`}

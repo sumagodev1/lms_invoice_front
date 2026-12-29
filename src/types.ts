@@ -159,7 +159,6 @@ export interface LobbyBatch {
       })
     | null;
   needs: { code: 'VALUES' | 'COURSE' | 'SWITCHED_OFF' | 'ANNEXURE' | 'ANNEXURE_CHOICE' | 'FEE' | 'MILESTONES' | 'CONFIGURE' | 'STUDENTS' | 'DIFFERENCES'; text: string }[];
-  suggestions: { id: string; name: string; code: string | null; category: string | null }[];
 }
 export interface Notification {
   id: string;
@@ -312,6 +311,7 @@ export interface Conflict {
   id: string;
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   course_name: string | null;
   field: string;
   local_value: unknown;
@@ -466,6 +466,7 @@ export interface Invoice {
   status: 'ISSUED' | 'CANCELLED';
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -544,6 +545,7 @@ export interface Payment {
   invoice_status: string;
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -589,7 +591,7 @@ export interface MilestoneDetails {
     needs_placement: boolean;
     placement_threshold: string | null;
   };
-  batch: { id: string; name: string; status: string; start_date: string; end_date: string; client_po_number: string | null };
+  batch: { id: string; name: string; external_code?: string | null; status: string; start_date: string; end_date: string; client_po_number: string | null };
   /* What the invoice prints as its references (OPEN_QUESTIONS Q-66). */
   references: InvoiceReferences;
   program: { id: string; name: string };
@@ -605,6 +607,13 @@ export interface MilestoneDetails {
   invoices: Invoice[];
   approvals: { id: string; status: string; event_date: string; submitted_at: string; submitted_by_name: string; decided_at: string | null; decided_by_name: string | null; decision_reason: string | null; placement_percentage: string | null }[];
   quantity_history: QuantityChange[];
+}
+/* What the next invoice of a milestone would get, and the dates it may have (OPEN_QUESTIONS Q-77). */
+export interface NextInvoice {
+  invoice_number: string;
+  invoice_date: string;
+  earliest: string | null;
+  latest: string;
 }
 export interface InvoiceReferences {
   /* The client billed; client_id only when the batch names it itself (else it is the default client). */
@@ -636,6 +645,7 @@ export interface PurchaseOrder {
   status: 'ISSUED' | 'CANCELLED';
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -814,6 +824,7 @@ interface Sums {
 export interface DashBatch extends Sums {
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -849,6 +860,7 @@ export interface DashCentre extends Sums {
 export interface DashQuantity {
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -860,6 +872,7 @@ export interface DashMilestone {
   milestone_id: string;
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -885,6 +898,7 @@ export interface Receivable {
   milestone_id: string;
   batch_id: string;
   batch_name: string;
+  external_code?: string | null;
   program_name: string;
   course_name: string;
   centre_name: string | null;
@@ -927,7 +941,7 @@ export interface Charts {
   overdue_summary: { age: string; count: number; amount: string }[];
 }
 export interface DashBatchDetail {
-  batch: { id: string; name: string; status: string; program_name: string; course_name: string; centre_name: string | null; district_name: string | null; annexure_name: string; start_date: string; end_date: string; original_quantity: number; approved_quantity: number | null };
+  batch: { id: string; name: string; external_code?: string | null; status: string; program_name: string; course_name: string; centre_name: string | null; district_name: string | null; annexure_name: string; start_date: string; end_date: string; original_quantity: number; approved_quantity: number | null };
   milestones: DashMilestone[];
   totals: Sums;
   payments?: Payment[] | null;

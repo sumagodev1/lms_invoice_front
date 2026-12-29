@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { listed } from '../format';
+import { batchText, listed } from '../format';
 import { useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
 import type { AnnexureType, BatchListRow, Centre, Course, MilestoneConfig, Program } from '../types';
@@ -53,7 +53,7 @@ export function FilterBar<K extends string>({ filters, show, extra = [], searchL
         <Pick label="Centre" all="All centres" value={v.centre_id ?? ''} onChange={(x) => set({ centre_id: x, ...(has('batch_id') ? { batch_id: '' } : {}) })} options={centres.data.map((c) => ({ value: c.id, label: centreLabel(c, centres.data!) }))} />
       ) : null}
       {has('batch_id') && can('batches.view') ? (
-        <Pick label="Batch" all="All batches" value={v.batch_id ?? ''} onChange={(x) => set({ batch_id: x })} options={(batches.data ?? []).map((b) => ({ value: b.id, label: b.name }))} />
+        <Pick label="Batch" all="All batches" value={v.batch_id ?? ''} onChange={(x) => set({ batch_id: x })} options={(batches.data ?? []).map((b) => ({ value: b.id, label: batchText(b) }))} />
       ) : null}
       {has('annexure_type_id') && annexures.data ? (
         <Pick label="Annexure" all="All Annexures" value={v.annexure_type_id ?? ''} onChange={(x) => set({ annexure_type_id: x })} options={annexures.data.map((a) => ({ value: a.id, label: a.name }))} />

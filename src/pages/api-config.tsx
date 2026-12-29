@@ -5,7 +5,7 @@ import { CheckField, ConfirmDialog, Field, FormBox, orNull, SelectField, TextFie
 import { Change, valueText } from '../components/history';
 import { Table } from '../components/table';
 import { Badge, Card, Details, Icon, Modal, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
-import { actionLabel, count, date, dateTime, fieldLabel, label } from '../format';
+import { actionLabel, batchText, count, date, dateTime, fieldLabel, label } from '../format';
 import { countsChanged, useAction, useEveryMinute, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { ApiConfig, SyncLog } from '../types';
@@ -675,7 +675,7 @@ function LogDialog({ id, onClose }: { id: string; onClose: () => void }) {
               rowKey={(x) => String(x.id)}
               empty="Nothing."
               columns={[
-                { key: 'batch', label: 'Batch', cell: (x) => (<>{x.batch_id && can('batches.view') ? <Link to={`/batches/${x.batch_id}`}>{x.batch_name ?? 'Batch'}</Link> : (x.batch_name ?? '–')}<small>{x.external_code}</small></>) },
+                { key: 'batch', label: 'Batch', cell: (x) => (<>{x.batch_id && can('batches.view') ? <Link to={`/batches/${x.batch_id}`}>{batchText(x, 'Batch')}</Link> : batchText(x, '–')}</>) },
                 { key: 'what', label: 'What', cell: (x) => CHANGED[x.action] ?? actionLabel(x.action) },
                 { key: 'change', label: 'Change', cell: (x) => <Change before={x.before} after={x.after} /> },
               ]}

@@ -16,7 +16,7 @@ import { person, refused, sent, serve, show } from './server';
 const waiting = (over: object = {}) => ({
   id: 'b1', status: 'DRAFT', name: 'IPP batch 1', program_id: 'p1', program_name: 'Internship Program', course_id: 'c1', course_name: 'Web Development', annexure_type_id: null, annexure_name: null,
   batch_quantity: 30, approved_quantity: 28, start_date: '2027-01-01', end_date: '2027-03-31', external_code: 'IPP-B-0001', external_course: { id: 'x1', code: 'WEB', name: 'Web Development' }, centre_name: 'Sample Centre',
-  district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }], suggestions: [],
+  district_name: null, external_started_at: '2026-12-30T05:40:12.000Z', external_ended_at: null, state: 'WAITING', waiting_from: '2026-12-20', configured: null, needs: [{ code: 'ANNEXURE', text: 'Choose the Annexure of this course and enter its fee' }],
   engagement_order: 'TEST/WO/01 dated 01/12/2026', client_engagement_order: null, suggested_engagement_order: null, suggested_from: null, ...over,
 });
 const invoicer = person('Asha', 'batches.view', 'batches.edit', 'financial_config.view', 'financial_config.configure', 'financial_config.activate', 'annexure_config.view', 'masters.view', 'masters.create');
@@ -44,7 +44,7 @@ describe('the courses that have started', () => {
     });
     show(<LobbyPage />);
     expect(await screen.findByRole('tab', { name: 'To configure (2)' })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     const dialog = within(screen.getByRole('dialog'));
     /* The fee must cover the earliest batch of the course. */
     expect(dialog.getByLabelText(/^In force from/)).toHaveValue('2026-12-20');
@@ -70,7 +70,7 @@ describe('the courses that have started', () => {
       course_id: 'c1', annexure_type_id: 'a3', fee_per_student: '10000', pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18', fee_includes_gst: false, milestone_config_set_id: null,
       effective_from: '2026-12-20', effective_to: null,
     });
-    expect(screen.getByRole('button', { name: 'Configure: IPP batch 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 2' })).toBeInTheDocument();
   });
 
   it('say why none is here: not taken over yet, asked only from a day on, a failed call, or nothing connected', async () => {
@@ -104,9 +104,9 @@ describe('the courses that have started', () => {
       'POST /lobby/b1/configure': { message: STARTED },
     });
     show(<LobbyPage />);
-    /* What the two next steps are is said on the page. */
-    expect(await screen.findByText(/say which course of here it is/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    /* What the next step is is said on the page. */
+    expect(await screen.findByText(/the Annexure, fee and engagement order, asked for every batch/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     const dialog = within(screen.getByRole('dialog'));
     for (const fact of ['Internship Program', 'Sample Centre', '01/01/2027 to 31/03/2027', '28']) expect(dialog.getByText(fact)).toBeInTheDocument();
     /* The engagement order of the client, filled in, to keep or change for this batch. */
@@ -151,7 +151,7 @@ describe('the courses that have started', () => {
       'POST /lobby/b1/configure': { message: STARTED },
     });
     const { unmount } = show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     let dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByLabelText(/^Engagement Order/)).toHaveValue('TEST/WO/03 dated 10/12/2026');
     expect(dialog.getByText(/Filled in from the last batch configured/)).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe('the courses that have started', () => {
     /* Nothing entered anywhere yet: it is asked for, and the course is not configured without it. */
     row = waiting({ engagement_order: null });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     dialog = within(screen.getByRole('dialog'));
     const order = dialog.getByLabelText(/^Engagement Order/);
     expect(order).toHaveValue('');
@@ -190,10 +190,10 @@ describe('the courses that have started', () => {
     });
     show(<LobbyPage />);
     expect(await screen.findByText(CONFIGURE.text)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('heading', { name: 'Configure IPP batch 1' })).toBeInTheDocument();
-    expect(dialog.getByText(/Save and start configures IPP batch 1 alone/)).toBeInTheDocument();
+    expect(dialog.getByRole('heading', { name: 'Configure IPP-B-0001 · IPP batch 1' })).toBeInTheDocument();
+    expect(dialog.getByText(/Save and start configures IPP-B-0001 · IPP batch 1 alone/)).toBeInTheDocument();
     /* Asked, not filled in; the fee of the course is only said. */
     expect(await dialog.findByText(/^Now for Web Development: Annexure 3, .*10,000/)).toBeInTheDocument();
     expect(dialog.getByText(/The fee entered here is for this batch only/)).toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('the courses that have started', () => {
       'POST /lobby/b1/configure': { message: 'IPP batch 1 is configured and has started its milestones.' },
     });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     const dialog = within(screen.getByRole('dialog'));
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 3');
@@ -250,7 +250,7 @@ describe('the courses that have started', () => {
       'DELETE /financial-configs/f1': { message: 'Draft deleted' },
     });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' }));
     await waitFor(() => expect(screen.getByRole('option', { name: 'Annexure 3' })).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText(/^Annexure/), 'Annexure 3');
     expect(await screen.findByText(/has no payment terms in force on 01\/01\/2027/)).toBeInTheDocument();
@@ -262,23 +262,11 @@ describe('the courses that have started', () => {
     expect(sent(calls, 'DELETE')).toHaveLength(1);
   });
 
-  it('ask once which course is meant, or add it as a new one', async () => {
-    const calls = serve({
-      'GET /auth/me': { data: invoicer },
-      'GET /lobby': { data: [waiting({ course_id: null, course_name: null, needs: [{ code: 'COURSE', text: 'Confirm which course "Web Development" is here' }], suggestions: [{ id: 'c1', name: 'Web Development', code: null, category: null }] })] },
-      'GET /courses': { data: [{ id: 'c1', name: 'Web Development', code: 'WD', category: null }, { id: 'c2', name: 'Data Analysis', code: null, category: null }] },
-      'POST /lobby/b1/course': { message: 'Course confirmed for 1 batch.' },
-    });
+  it('never ask which course is meant: only a course the other system does not name is chosen on the batch', async () => {
+    serve({ 'GET /auth/me': { data: invoicer }, 'GET /lobby': { data: [waiting({ course_id: null, course_name: null, external_course: null, needs: [{ code: 'COURSE', text: 'Choose the course' }] })] } });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm course: IPP batch 1' }));
-    const pick = screen.getByLabelText(/^Course here/);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Web Development · WD' })).toBeInTheDocument());
-    expect(pick).toHaveValue('c1');
-    await userEvent.selectOptions(pick, 'new');
-    expect(screen.queryByLabelText('Category')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByText('Course confirmed for 1 batch.')).toBeInTheDocument();
-    expect(sent(calls, 'POST')[0]!.body).toEqual({ new_course: { name: 'Web Development', category: 'Sample Centre' } });
+    expect(await screen.findByRole('link', { name: 'Choose course: IPP-B-0001 · IPP batch 1' })).toHaveAttribute('href', '/batches/b1/edit');
+    expect(screen.queryByText(/Confirm course/)).not.toBeInTheDocument();
   });
 
   it('only show what waits to someone who may not configure it', async () => {
@@ -330,15 +318,15 @@ describe('a batch that is already configured', () => {
   it('is listed as read only next to the ones to configure, and says so before anything can be changed', async () => {
     const calls = serve({ ...routes(set()), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
-    const row = within((await screen.findByRole('link', { name: 'IPP batch 1' })).closest('tr')!);
+    const row = within((await screen.findByRole('link', { name: 'IPP-B-0001 · IPP batch 1' })).closest('tr')!);
     /* Marked under Next step, where the others have their button. */
     expect(within(row.getAllByRole('cell').at(-1)!).getByText('Already configured')).toBeInTheDocument();
     expect(row.getByText('Annexure 1, ₹10,000.00 per student, GST 18% extra')).toBeInTheDocument();
     expect(row.getByText('Since 19/12/2026, 13:30 by the system')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Configure: IPP batch 1' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Configure: IPP batch 0' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configure: IPP-B-0001 · IPP batch 0' })).toBeInTheDocument();
 
-    await userEvent.click(row.getByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(row.getByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
     let dialog = within(screen.getByRole('alertdialog', { name: 'The invoice for this batch is already configured' }));
     expect(await dialog.findByText('No invoice has been issued yet, so a change applies to all of them.')).toBeInTheDocument();
     expect(dialog.getByText(/^Purchase order PO\/1 was made on the present terms/)).toBeInTheDocument();
@@ -348,9 +336,9 @@ describe('a batch that is already configured', () => {
     expect(sent(calls, 'POST')).toHaveLength(0);
 
     /* Another Annexure brings the fee the course has under it. */
-    await userEvent.click(row.getByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(row.getByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-    dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('10000.00');
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 2' })).toBeInTheDocument());
     await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'Annexure 2');
@@ -366,10 +354,10 @@ describe('a batch that is already configured', () => {
   it('takes another fee, saying that it is of this batch only; the Annexure is fixed once there is an invoice', async () => {
     const calls = serve({ ...routes(set('GENERATED')), 'POST /batches/b1/revise-terms': refused(422, 'Validation failed', [{ field: 'body.fee.fee_per_student', message: 'Per student course fee must be more than 0' }]) });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
     expect(await screen.findByText('M1 is invoiced and stays as issued. A change of the fee applies only to M2.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change it anyway' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     expect(dialog.getByLabelText(/^Annexure/)).toBeDisabled();
     const amount = dialog.getByLabelText(/^Course fee per student/);
     await userEvent.clear(amount);
@@ -392,10 +380,10 @@ describe('a batch that is already configured', () => {
     const calls = serve({ ...routes(s), 'GET /auth/me': may, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
     const open = async (says = /^Another Annexure cancels INV\/1; new invoices/) => {
-      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
       expect(await screen.findByText(says)).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Change it anyway' }));
-      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     };
     let dialog = await open();
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 2' })).toBeInTheDocument());
@@ -420,9 +408,9 @@ describe('a batch that is already configured', () => {
     const may = { data: { ...invoicer, permissions: [...invoicer.permissions, 'invoices.cancel', 'invoices.generate'] } };
     const calls = serve({ ...routes(set('GENERATED')), 'GET /auth/me': may, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed. Issued again: INV/2.' } });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     const tick = dialog.getByLabelText('Also correct the issued invoice: INV/1');
     expect(tick).not.toBeChecked();
     expect(dialog.getByText(/^Not ticked: INV\/1 keeps its amount/)).toBeInTheDocument();
@@ -440,9 +428,9 @@ describe('a batch that is already configured', () => {
     Object.assign(none.full, { engagement_order: null });
     const calls = serve({ ...routes(none), 'GET /batches/engagement-order': { data: { order: 'TEST/WO/03 dated 10/12/2026', from: 'CLIENT' } }, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     await waitFor(() => expect(dialog.getByLabelText(/^Engagement Order/)).toHaveValue('TEST/WO/03 dated 10/12/2026'));
     await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Order entered');
     await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
@@ -454,9 +442,9 @@ describe('a batch that is already configured', () => {
     const calls = serve({ ...routes(set()), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
     const open = async () => {
-      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     };
     let dialog = await open();
     expect(dialog.getByRole('link', { name: 'Edit the batch' })).toHaveAttribute('href', '/batches/b1/edit');
@@ -494,9 +482,9 @@ describe('a batch that is already configured', () => {
     show(<LobbyPage />);
     expect(await screen.findByText('Annexure 1, ₹12,000.00 per student, GST 18% extra, for this batch only')).toBeInTheDocument();
     const open = async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Change: IPP batch 1' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
-      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP-B-0001 · IPP batch 1' }));
     };
     let dialog = await open();
     expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('12000.00');
@@ -649,7 +637,7 @@ describe('the invoice on its page', () => {
 
   it('says who issued it; one issued by the system before keeps saying so', async () => {
     const invoice = {
-      id: 'i1', invoice_number: content.invoice_number, invoice_date: content.invoice_date, due_date: '2027-02-09', status: 'ISSUED', payment_status: 'PAYMENT_PENDING', batch_id: 'b1', batch_name: 'IPP batch 1', program_name: 'Internship Program',
+      id: 'i1', invoice_number: content.invoice_number, invoice_date: content.invoice_date, due_date: '2027-02-09', status: 'ISSUED', payment_status: 'PAYMENT_PENDING', batch_id: 'b1', batch_name: 'IPP-B-0001 · IPP batch 1', program_name: 'Internship Program',
       course_name: 'Web Development', annexure_name: 'Annexure 3', milestone_id: 'm1', milestone_code: 'M1', milestone_name: 'First day', percentage: '50.00', total_amount: '165200.00', received: '0.00', outstanding: '165200.00', replaces_invoice_id: null,
       created_at: '2027-01-10T04:00:00.000Z', created_by_name: null, auto_issued: true, content,
     };

@@ -1,17 +1,17 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, messageOf } from '../api';
-import { DownloadButton, PdfDialog } from '../components/files';
+import { InvoiceFiles, InvoicePdf } from '../components/files';
 import { FilterBar } from '../components/filters';
 import { FormDialog, SelectField, TextField, useForm } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Card, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { count, date, dateTime, inr, label, listed, pct, today } from '../format';
+import { batchSearch, batchText, count, date, dateTime, inr, label, listed, pct, today } from '../format';
 import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '../hooks';
 import { useCan } from '../session';
 import type { Client, GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
 import { StillNeeded } from './batches';
-import { InvoiceTable, OldAmount, RegenerateDialog, useMayRegenerate } from './invoices';
+import { checkNumber, InvoiceTable, NumberAndDate, OldAmount, RegenerateDialog, useMayRegenerate, useNextInvoice } from './invoices';
 import { AddPayment, PaymentTable } from './payments';
 
 const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'NOT_ELIGIBLE', 'CANCELLED'];
@@ -40,14 +40,14 @@ export function InvoicingGrid() {
     countsChanged();
   };
   const close = () => setDialog(null);
-  const what = dialog ? `${dialog.m.code} of ${dialog.b.course_name}, ${dialog.b.name}` : '';
+  const what = dialog ? `${dialog.m.code} of ${dialog.b.course_name}, ${batchText(dialog.b)}` : '';
   return (
     <>
       <PageHead title="Course Invoicing" sub="Each batch with its milestones. Generate invoice is on as soon as a milestone is reached; its amount follows the student count." />
       <FilterBar
         filters={filters}
         show={['search', 'program_id', 'course_id', 'centre_id', 'annexure_type_id']}
-        searchLabel="Search batch, code, course or centre"
+        searchLabel="Search batch ID, name, course or centre"
         extra={[{ key: 'milestone_status', label: 'Milestone status', all: 'Any status', options: STATUSES.map((value) => ({ value, label: label(value) })) }]}
       />
       <Ready of={list}>
@@ -58,9 +58,9 @@ export function InvoicingGrid() {
               label: 'Batch',
               cell: (b) => (
                 <div className="batch-cell">
-                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.name}</Link> : <b>{b.name}</b>}
+                  {can('batches.view') ? <Link to={`/batches/${b.id}`}>{b.external_code || b.name}</Link> : <b>{b.external_code || b.name}</b>}
                   {b.status === 'CANCELLED' ? <Badge status="CANCELLED" /> : null}
-                  {b.external_code ? <small>{b.external_code}</small> : null}
+                  {b.external_code ? <small>{b.name}</small> : null}
                   <span>{b.course_name}</span>
                   <small>{listed(b.centre_name, b.annexure_name)}</small>
                   <small>Start: {date(b.start_date)}</small>
@@ -105,6 +105,7 @@ export function InvoicingGrid() {
       {dialog?.is === 'log' ? <QuantityLog milestoneId={dialog.m.id} title={what} onClose={close} /> : null}
       {dialog?.is === 'regenerate' && dialog.m.invoice && dialog.m.regenerate ? (
         <RegenerateDialog
+          milestoneId={dialog.m.id}
           i={dialog.m.invoice}
           r={dialog.m.regenerate}
           onClose={close}
@@ -115,7 +116,7 @@ export function InvoicingGrid() {
         />
       ) : null}
       {dialog?.is === 'payment' && dialog.m.invoice ? <AddPayment invoice={dialog.m.invoice} onClose={close} onDone={done} /> : null}
-      {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
+      {pdf ? <InvoicePdf i={pdf} onClose={() => setPdf(null)} /> : null}
     </>
   );
 }
@@ -149,7 +150,7 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
   /* The day Generate invoice is enabled comes first; what else it waits for follows. */
   const day = b.status === 'APPROVED' ? m.expected_date : null;
   const waits = day ? m.blockers.filter((x) => !x.startsWith('Not due before ')) : m.blockers;
-  const of = `${m.code}, ${b.name}`;
+  const of = `${m.code}, ${batchText(b)}`;
   const change = m.quantity_change;
   const log = change ? (
     <button type="button" className="link-btn log" onClick={() => open('log')} aria-label={`Student count log: ${of}`}>
@@ -159,7 +160,7 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
   return (
     <div className={`ms ${m.status}`}>
       <div className="ms-top">
-        <Link to={`/invoicing/milestones/${m.id}`} aria-label={`${m.code}, ${m.name}, of ${b.name}`}>
+        <Link to={`/invoicing/milestones/${m.id}`} aria-label={`${m.code}, ${m.name}, of ${batchText(b)}`}>
           <b>
             {m.code} {pct(m.percentage)}
           </b>
@@ -206,7 +207,7 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
                 <button type="button" className="btn ghost sm" onClick={() => open('pdf')} aria-label={`View invoice: ${of}`}>
                   View invoice
                 </button>
-                <DownloadButton path={`/invoices/${m.invoice.id}/download`}>Download</DownloadButton>
+                <InvoiceFiles id={m.invoice.id} of={of} />
               </>
             ) : null}
           </div>
@@ -244,7 +245,7 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
               {m.status === 'DUE' && m.blockers.some((x) => /^placement|document/i.test(x)) && can('batches.view') && can('verifications.create') ? (
                 <>
                   {'. '}
-                  <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Placement of ${b.name}`}>
+                  <Link to={`/batches/${b.id}?tab=verifications`} aria-label={`Placement of ${batchText(b)}`}>
                     Enter placement
                   </Link>
                 </>
@@ -305,8 +306,9 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
     /* The client's order comes first (Q-72); the one typed for the batch only when the client has none. */
     engagement_order: r.client_engagement_order ?? r.engagement_order ?? '',
   }));
-  const form = useForm({ ...start, reason: '' });
+  const form = useForm({ ...start, reason: '', invoice_number: '', invoice_date: today() });
   const v = form.values;
+  const next = useNextInvoice(form, d.milestone.id);
   const mayCount = can('invoices.update_quantity');
   /* The order issued here is printed while the batch has no order of the client. */
   const sarthiPo = !v.client_po_number.trim() ? r.purchase_order : null;
@@ -359,7 +361,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
       confirm
       onClose={onClose}
       check={(x) => {
-        const wrong: Record<string, string> = {};
+        const wrong: Record<string, string> = checkNumber(x, next.data);
         if (!/^[1-9]\d{0,6}$/.test(x.quantity.trim())) wrong.quantity = 'Enter a positive whole number';
         else if (recalc && !p) wrong.quantity = 'Wait for the new amount to show';
         if (!x.client_id) wrong.client_id = clients.data && !clients.data.length ? 'Add a client first (Company and Settings → Clients)' : 'Choose the client';
@@ -371,7 +373,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
         return wrong;
       }}
       save={async () => {
-        const body: Record<string, unknown> = { expected_total: amounts!.total };
+        const body: Record<string, unknown> = { expected_total: amounts!.total, ...next.body };
         if (recount) body.quantity = Number(v.quantity.trim());
         if (otherClient) body.client_id = v.client_id;
         for (const k of changed) body[k] = v[k].trim() || null;
@@ -379,6 +381,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
         /* With the total on screen: if someone changed the count meanwhile, nothing is issued and the new amount is shown. */
         const res = await api.post<Invoice>(`/batch-milestones/${d.milestone.id}/invoices`, body).catch((e: unknown) => {
           reload();
+          next.reload();
           throw e;
         });
         onDone(`${res.message}: ${res.data.invoice_number}`, res.data);
@@ -386,6 +389,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
     >
       <p style={{ marginTop: 0 }}>Check what the invoice prints. A change made here is saved with the invoice, and kept in the log with your name.</p>
       <div className="form-grid">
+        <NumberAndDate form={form} next={next} />
         <TextField
           form={form}
           name="quantity"
@@ -449,7 +453,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
         </tbody>
       </table>
       {d.sac_code ? null : <Notice tone="info">No SAC code is set, so the invoice is printed without one. It can be entered in the settings or on the course first.</Notice>}
-      <p style={{ marginTop: 12 }}>The tax invoice gets the next number and today's date. It is never changed afterwards; a mistake is corrected by cancelling it with a reason.</p>
+      <p style={{ marginTop: 12 }}>The tax invoice is never changed afterwards, also not its number and date; a mistake is corrected by cancelling it with a reason.</p>
     </FormDialog>
   );
 }
@@ -495,8 +499,8 @@ export function MilestonePage() {
           <>
             <PageHead
               title={`${m.code}: ${m.name}`}
-              sub={`${d.batch.name}, ${d.course.name}, ${d.program.name}`}
-              back={{ to: `/invoicing/batches?search=${encodeURIComponent(d.batch.name)}`, label: 'Course invoicing' }}
+              sub={`${batchText(d.batch)}, ${d.course.name}, ${d.program.name}`}
+              back={{ to: `/invoicing/batches?search=${batchSearch(d.batch)}`, label: 'Course invoicing' }}
               actions={
                 <>
                   <Badge status={m.status} />
@@ -632,12 +636,12 @@ export function MilestonePage() {
                 <QuantityHistory rows={d.quantity_history} />
               </Card>
             ) : null}
-            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
-            {dialog === 'regenerate' && inv && d.regenerate ? <RegenerateDialog i={inv} r={d.regenerate} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
-            {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
+            {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${batchText(d.batch)}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
+            {dialog === 'regenerate' && inv && d.regenerate ? <RegenerateDialog milestoneId={m.id} i={inv} r={d.regenerate} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
+            {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${batchText(d.batch)}`} onClose={close} onDone={done} /> : null}
             {dialog === 'payment' && inv ? <AddPayment invoice={inv} onClose={close} onDone={done} /> : null}
-            {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
-            {dialog === 'pdf' && inv ? <PdfDialog title={`Tax invoice ${inv.invoice_number}`} path={`/invoices/${inv.id}/download`} query={{ inline: true }} onClose={close} /> : null}
+            {pdf ? <InvoicePdf i={pdf} onClose={() => setPdf(null)} /> : null}
+            {dialog === 'pdf' && inv ? <InvoicePdf i={inv} onClose={close} /> : null}
           </>
         );
       }}

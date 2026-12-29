@@ -6,7 +6,7 @@ import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, ReasonDialog, SelectField, TextField, useForm, type Form } from '../components/form';
 import { Pager, Table, type Column } from '../components/table';
 import { Badge, Details, Modal, Notice, PageHead, Ready, useToast } from '../components/ui';
-import { date, dateTime, fromPaise, inr, label, listed, paise, today } from '../format';
+import { batchText, date, dateTime, fromPaise, inr, label, listed, paise, today } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
 import type { Payment, Settings, StoredDocument } from '../types';
@@ -119,7 +119,7 @@ export function PaymentTable({ rows, onChanged, short, readOnly, empty = 'No pay
   };
   const invoice: Column<Payment>[] = [
     { key: 'invoice', label: 'Invoice', cell: (p) => (<>{can('invoices.view') ? <Link to={`/invoices/${p.invoice_id}`}>{p.invoice_number}</Link> : p.invoice_number}<small>{inr(p.invoice_amount)}</small></>) },
-    { key: 'batch', label: 'Batch and milestone', cell: (p) => (<>{p.batch_name}, {p.milestone_code}<small>{listed(p.course_name, p.centre_name)}</small></>) },
+    { key: 'batch', label: 'Batch and milestone', cell: (p) => (<>{batchText(p)}, {p.milestone_code}<small>{listed(p.course_name, p.centre_name)}</small></>) },
   ];
   return (
     <>

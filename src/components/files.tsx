@@ -5,11 +5,11 @@ import { Failure, Icon, Modal, Notice, useToast } from './ui';
 
 /* Downloads a file behind the session; says so when it fails. */
 /* `icon`: in a table row, where only the symbol fits; its text is then read out and shown on hover. */
-export function DownloadButton({ path, query, children, className = 'btn ghost sm', icon }: { path: string; query?: Query; children?: ReactNode; className?: string; icon?: string }) {
+export function DownloadButton({ path, query, children, className = 'btn ghost sm', icon, label }: { path: string; query?: Query; children?: ReactNode; className?: string; icon?: string; label?: string }) {
   const { busy, error, run } = useAction();
   return (
     <>
-      <button type="button" className={icon ? 'icon-btn' : className} aria-label={icon} title={icon} disabled={busy} onClick={() => void run(() => download(path, query))}>
+      <button type="button" className={icon ? 'icon-btn' : className} aria-label={icon ?? label} title={icon} disabled={busy} onClick={() => void run(() => download(path, query))}>
         <Icon name="download" size={icon ? 17 : 15} /> {icon ? null : busy ? 'Preparing…' : children}
       </button>
       {error ? (
@@ -22,7 +22,8 @@ export function DownloadButton({ path, query, children, className = 'btn ghost s
 }
 
 /* A PDF shown on the page, exactly as the server stores or draws it, with its download. */
-export function PdfDialog({ title, path, query, onClose }: { title: string; path: string; query?: Query; onClose: () => void }) {
+/* `word`: how the same path gives it as a Word file, where it does. */
+export function PdfDialog({ title, path, query, word, onClose }: { title: string; path: string; query?: Query; word?: Query; onClose: () => void }) {
   const [file, setFile] = useState<{ blob: Blob; name: string; url: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const q = JSON.stringify(query ?? {});
@@ -49,8 +50,13 @@ export function PdfDialog({ title, path, query, onClose }: { title: string; path
         <button type="button" className="btn ghost" onClick={onClose}>
           Close
         </button>
+        {word ? (
+          <DownloadButton path={path} query={word} className="btn ghost">
+            Download Word
+          </DownloadButton>
+        ) : null}
         <button type="button" className="btn" disabled={!file} onClick={() => file && saveBlob(file.blob, file.name)}>
-          <Icon name="download" size={16} /> Download
+          <Icon name="download" size={16} /> {word ? 'Download PDF' : 'Download'}
         </button>
       </div>
     </Modal>
@@ -117,3 +123,19 @@ export function UploadButton({ path, fields, accept = DOCUMENTS, maxMb = 10, chi
   );
 }
 export const fileSize = (n: number): string => (n >= MB ? `${(n / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/* An issued invoice as PDF (as it was issued) and as Word. `of`: which one, read out where a page has several. */
+export function InvoiceFiles({ id, of, className }: { id: string; of?: string; className?: string }) {
+  return (
+    <>
+      {(['PDF', 'Word'] as const).map((kind) => (
+        <DownloadButton key={kind} path={`/invoices/${id}/download`} query={kind === 'Word' ? { format: 'docx' } : undefined} className={className} label={of ? `Download ${kind}: ${of}` : undefined}>
+          {of ? kind : `Download ${kind}`}
+        </DownloadButton>
+      ))}
+    </>
+  );
+}
+export const InvoicePdf = ({ i, onClose }: { i: { id: string; invoice_number: string }; onClose: () => void }) => (
+  <PdfDialog title={`Tax invoice ${i.invoice_number}`} path={`/invoices/${i.id}/download`} query={{ inline: true }} word={{ format: 'docx' }} onClose={onClose} />
+);

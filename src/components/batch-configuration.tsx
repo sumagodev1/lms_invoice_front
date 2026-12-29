@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { date, dateTime, inr, label, listed, pct } from '../format';
+import { batchText, date, dateTime, inr, label, listed, pct } from '../format';
 import { useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
 import { GST_RATE } from '../pages/financials';
@@ -81,7 +81,7 @@ export function ChangeConfiguration({ id, onClose, done }: { id: string; onClose
             <>
               <div className="dialog-text">
                 <p>
-                  {x.name} follows <b>{x.annexure_name}</b> with a fee of <b>{feeText(x.snapshot.terms.financial)}</b>, since {dateTime(x.snapshot.created_at)}. It is read only, so that nothing changes by accident.
+                  {batchText(x)} follows <b>{x.annexure_name}</b> with a fee of <b>{feeText(x.snapshot.terms.financial)}</b>, since {dateTime(x.snapshot.created_at)}. It is read only, so that nothing changes by accident.
                 </p>
                 <p>
                   {!issued.length
@@ -191,7 +191,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
     }
   };
   return (
-    <FormDialog title={`Change the configuration of ${b.name}`} form={form} size="wide" saveLabel={cancels.length ? `Cancel ${cancels.length > 1 ? 'invoices' : 'invoice'} and change` : reissues ? 'Change and issue again' : 'Change configuration'} onClose={onClose} save={save}
+    <FormDialog title={`Change the configuration of ${batchText(b)}`} form={form} size="wide" saveLabel={cancels.length ? `Cancel ${cancels.length > 1 ? 'invoices' : 'invoice'} and change` : reissues ? 'Change and issue again' : 'Change configuration'} onClose={onClose} save={save}
       /* Every invoice prints it: one that is there can be replaced, not emptied. */
       check={(x): Record<string, string> => (newOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {})}
     >
