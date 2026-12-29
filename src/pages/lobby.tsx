@@ -90,8 +90,7 @@ export function LobbyPage() {
                   cell: (b) =>
                     b.configured ? (
                       <>
-                        <Badge status="ACTIVE">Already configured</Badge>
-                        <small>{configuredText(b.configured).terms}</small>
+                        {configuredText(b.configured).terms}
                         <small>{configuredText(b.configured).since}</small>
                       </>
                     ) : b.needs.length ? (
@@ -161,12 +160,17 @@ function Source({ none }: { none: boolean }) {
 function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'choose' | 'change') => void }) {
   const can = useCan();
   if (b.state === 'CONFIGURED')
-    return can('financial_config.activate') ? (
-      <button type="button" className="btn ghost sm" onClick={() => ask('change')} aria-label={`Change: ${b.name}`}>
-        Change
-      </button>
-    ) : (
-      <span className="muted small">Read only.</span>
+    return (
+      <div className="row-actions">
+        <Badge status="ACTIVE">Already configured</Badge>
+        {can('financial_config.activate') ? (
+          <button type="button" className="btn ghost sm" onClick={() => ask('change')} aria-label={`Change: ${b.name}`}>
+            Change
+          </button>
+        ) : (
+          <span className="muted small">Read only.</span>
+        )}
+      </div>
     );
   const code = b.needs[0]?.code;
   const button = (is: Parameters<typeof ask>[0], text: string) => (

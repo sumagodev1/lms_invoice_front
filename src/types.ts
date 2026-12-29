@@ -336,6 +336,8 @@ export interface FinancialTerms {
   snapshot_revision?: number;
 }
 export interface Batch extends BatchBase {
+  /* The invoices in force: another Annexure cancels them, which a payment on one prevents. */
+  invoices: { id: string; invoice_number: string; milestone_code: string; has_payment: boolean }[];
   milestones: BatchMilestone[];
   snapshot: {
     revision: number;

@@ -300,7 +300,7 @@ describe('a batch that is already configured', () => {
   const set = (status = 'NOT_DUE') => {
     const milestones = [ms('M1', status), ms('M2', 'NOT_DUE')];
     const row = waiting({ status: 'APPROVED', state: 'CONFIGURED', annexure_type_id: 'a1', annexure_name: 'Annexure 1', needs: [], configured: { revision: 1, at: '2026-12-19T08:00:00.000Z', by: null, annexure_name: 'Annexure 1', ...FEE, milestones } });
-    const full = { ...row, milestones, conflicts: [], field_sources: {}, purchase_orders: [{ id: 'po1', po_number: 'PO/1', status: 'ISSUED' }], snapshot: { revision: 1, reason: null, created_at: '2026-12-19T08:00:00.000Z', terms: { financial: { ...FEE, version: 1, bid_reference: null }, milestone_set: { name: 'Default', version: 1 } } } };
+    const full = { ...row, milestones, invoices: status === 'NOT_DUE' ? [] : [{ id: 'i1', invoice_number: 'INV/1', milestone_code: 'M1', has_payment: false }], conflicts: [], field_sources: {}, purchase_orders: [{ id: 'po1', po_number: 'PO/1', status: 'ISSUED' }], snapshot: { revision: 1, reason: null, created_at: '2026-12-19T08:00:00.000Z', terms: { financial: { ...FEE, version: 1, bid_reference: null }, milestone_set: { name: 'Default', version: 1 } } } };
     return { row, full };
   };
   const fee = (id: string, annexure_type_id: string, over: object = {}) => ({ id, annexure_type_id, effective_from: '2026-11-13', effective_to: null, bid_reference: null, ...FEE, ...over });
@@ -317,7 +317,8 @@ describe('a batch that is already configured', () => {
     const calls = serve({ ...routes(set()), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
     const row = within((await screen.findByRole('link', { name: 'IPP batch 1' })).closest('tr')!);
-    expect(row.getByText('Already configured')).toBeInTheDocument();
+    /* Marked under Next step, where the others have their button. */
+    expect(within(row.getAllByRole('cell').at(-1)!).getByText('Already configured')).toBeInTheDocument();
     expect(row.getByText('Annexure 1, ₹10,000.00 per student, GST 18% extra')).toBeInTheDocument();
     expect(row.getByText('Since 19/12/2026, 13:30 by the system')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Configure: IPP batch 1' })).not.toBeInTheDocument();
@@ -352,7 +353,7 @@ describe('a batch that is already configured', () => {
     const calls = serve({ ...routes(set('GENERATED')), 'POST /batches/b1/revise-terms': refused(422, 'Validation failed', [{ field: 'body.fee.fee_per_student', message: 'Per student course fee must be more than 0' }]) });
     show(<LobbyPage />);
     await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
-    expect(await screen.findByText('M1 is invoiced and stays as issued. A change applies only to M2.')).toBeInTheDocument();
+    expect(await screen.findByText('M1 is invoiced and stays as issued. A change of the fee applies only to M2.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change it anyway' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
     expect(dialog.getByLabelText(/^Annexure/)).toBeDisabled();
@@ -369,6 +370,35 @@ describe('a batch that is already configured', () => {
     expect(await dialog.findByText('Per student course fee must be more than 0')).toBeInTheDocument();
     expect(amount).toHaveAttribute('aria-invalid', 'true');
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Amended rate', fee: { fee_per_student: '0', pricing_method: 'PER_CANDIDATE', billing_units: null, tax_treatment: 'TAXABLE', gst_rate: '18.00', fee_includes_gst: false } });
+  });
+
+  it('takes another Annexure after an invoice for who may cancel it: says which one is cancelled, and names it', async () => {
+    const may = { data: { ...invoicer, permissions: [...invoicer.permissions, 'invoices.cancel'] } };
+    const s = set('GENERATED');
+    const calls = serve({ ...routes(s), 'GET /auth/me': may, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
+    show(<LobbyPage />);
+    const open = async (says = /^Another Annexure cancels INV\/1; new invoices/) => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Change it anyway' }));
+      return within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    };
+    let dialog = await open();
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'Annexure 2' })).toBeInTheDocument());
+    expect(dialog.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByLabelText(/^Annexure/), 'a2');
+    expect(dialog.getByText(/^INV\/1 is cancelled with the reason below .+ This cannot be undone/)).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^Course fee per student/)).toHaveValue('11800.00');
+    await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Wrong Annexure');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel invoice and change' }));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Wrong Annexure', annexure_type_id: 'a2', cancel_invoices: ['i1'] });
+    /* With a payment on it: not before that is reversed. */
+    s.full.invoices[0]!.has_payment = true;
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    dialog = await open(/^A payment is recorded on INV\/1: the Annexure can change only after/);
+    expect(dialog.getByLabelText(/^Annexure/)).toBeDisabled();
+    expect(dialog.getByText(/^A payment is recorded on INV\/1: reverse it first/)).toBeInTheDocument();
   });
 
   it('takes another pricing and engagement order in the same form', async () => {
@@ -470,7 +500,7 @@ describe('a batch that is already configured', () => {
     show(page, '/batches/b1/edit');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit it anyway' }));
     expect(screen.getByLabelText(/^Annexure/)).toBeDisabled();
-    expect(screen.getByText('Can change only while no invoice of the batch is issued.')).toBeInTheDocument();
+    expect(screen.getByText(/^An invoice of the batch is issued: change it with Change configuration/)).toBeInTheDocument();
   });
 });
 
