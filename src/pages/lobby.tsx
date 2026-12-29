@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { ChangeConfiguration, configuredText, feeText, Terms } from '../components/batch-configuration';
 import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
@@ -58,7 +58,7 @@ export function LobbyPage() {
       <Source none={counts.data !== null && counts.data.waiting + counts.data.configured === 0} />
       {counts.data?.waiting ? (
         <p className="hint" style={{ margin: '0 0 12px' }}>
-          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it; once per course. <b>Configure</b>: the Annexure, fee and engagement order of the batch. The fee is kept per course: for a course configured before, it is filled in.
+          <b>Confirm course</b>: say which course of here it is, when the names alone do not decide it; once per course. <b>Configure</b>: the Annexure, fee and engagement order, asked for every batch. The first fee of a course is kept for the course; another one entered for a later batch is of that batch alone.
         </p>
       ) : null}
       <FilterBar filters={filters} show={['search', 'centre_id']} searchLabel="Search batch, course or centre" />
@@ -187,7 +187,10 @@ function Next({ b, ask }: { b: LobbyBatch; ask: (is: 'course' | 'annexure' | 'ch
   if (code === 'STUDENTS') return <span className="muted small">Comes by itself with the next answer.</span>;
   if (!code) return <Link className="btn ghost sm" to={`/batches/${b.id}`} aria-label={`Open: ${b.name}`}>Open</Link>;
   if (code === 'COURSE') return !can('batches.edit') ? others : b.external_course ? button('course', 'Confirm course') : link(`/batches/${b.id}/edit`, 'Choose course');
-  if (code === 'ANNEXURE' || code === 'FEE' || code === 'CONFIGURE') return can('financial_config.configure') && can('financial_config.activate') ? button('annexure', 'Configure') : others;
+  const mayConfigure = can('financial_config.configure') && can('financial_config.activate');
+  /* Configure asks for the Annexure too. */
+  if (code === 'ANNEXURE_CHOICE' && mayConfigure && b.needs.some((n) => n.code === 'CONFIGURE')) return button('annexure', 'Configure');
+  if (code === 'ANNEXURE' || code === 'FEE' || code === 'CONFIGURE') return mayConfigure ? button('annexure', 'Configure') : others;
   if (code === 'ANNEXURE_CHOICE') return can('batches.edit') ? button('choose', 'Choose Annexure') : others;
   if (code === 'MILESTONES') return can('annexure_config.view') && b.annexure_type_id ? link(`/config/annexures/${b.annexure_type_id}`, 'Payment terms') : others;
   if (code === 'VALUES') return can('batches.edit') ? link(`/batches/${b.id}/edit`, 'Complete') : others;
@@ -205,6 +208,12 @@ const ORDER_FROM = {
   NONE: 'Printed on the invoices of this batch. Enter it once: the next batches are filled in with it. It can also be kept on the client (Settings, Clients).',
 } as const;
 
+/* What the form says of a fee of one batch alone: it has no dates. */
+const batchFee = (v: Parameters<typeof feeBody>[0]) => {
+  const { effective_from: _from, effective_to: _to, ...fee } = feeBody(v);
+  return fee;
+};
+
 interface DialogProps {
   b: LobbyBatch;
   onClose: () => void;
@@ -213,8 +222,8 @@ interface DialogProps {
 
 /*
  * ── The configuration of a started batch ────────────────────────────────────────────────────────────────────────────────
- * Its engagement order, and the Annexure and fee of its course: entered when the course has none in force on the start date, else
- * shown as they are. Each batch is configured on its own (OPEN_QUESTIONS Q-65).
+ * Its engagement order, Annexure and fee, asked for every batch (OPEN_QUESTIONS Q-65; project owner, 2026-12-29). While the course
+ * has no fee on the start date, what is entered becomes the fee of the course; after that it is the fee of this batch alone.
  */
 function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   const can = useCan();
@@ -223,22 +232,24 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   /* The batch's own engagement order, else the client's, else the last one entered: to keep or change. */
   const order = b.engagement_order ?? b.suggested_engagement_order ?? '';
   const mayOrder = can('batches.edit');
-  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.annexure_type_id ?? '', effective_from: from, engagement_order: order });
+  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.needs.some((n) => n.code === 'CONFIGURE') ? '' : (b.annexure_type_id ?? ''), effective_from: from, engagement_order: order });
   const v = form.values;
   /* A fee of the same Annexure that starts later stays as it is: this one ends the day before. */
   const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
   const until = later ? dayBefore(later) : null;
-  /* The fee of the course in force on the start date of the batch, under the Annexure chosen: kept as it is. */
+  /* The fees of the course in force on the start date of the batch: with one, what is entered here is for this batch alone. */
   const start = b.start_date ?? from;
-  const inForce = (fees.data ?? []).find((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from <= start && (!f.effective_to || f.effective_to >= start));
+  const inForce = (fees.data ?? []).filter((f) => f.effective_from <= start && (!f.effective_to || f.effective_to >= start));
+  const oneBatch = b.status === 'DRAFT' && inForce.length > 0;
   const save = async () => {
+    if (!fees.data) throw new Error(fees.error ? `The fees of the course could not be read: ${fees.error.message}` : 'The fees of the course are still being read. Try again in a moment.');
     /* First the order of this batch, while it is a draft: an approved batch says why it changed. */
     const entered = orNull(v.engagement_order);
     if (mayOrder && entered !== (b.engagement_order ?? null))
       await api.patch(`/batches/${b.id}`, { engagement_order: entered, ...(b.status === 'APPROVED' ? { reason: 'Engagement order entered when the course was configured' } : {}) });
     let message = 'Saved.';
-    if (!inForce) {
+    if (!oneBatch) {
       const fee = feeBody(v);
       const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
       try {
@@ -250,7 +261,10 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       }
     }
     /* This batch alone; the next batches of the course wait for their own. */
-    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, {})).message;
+    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, { annexure_type_id: v.annexure_type_id, ...(oneBatch ? { fee: batchFee(v) } : {}) }).catch((e: unknown) => {
+        if (e instanceof ApiError) for (const d of e.details) d.field = d.field?.replace('body.fee.', 'body.');
+        throw e;
+      })).message;
     done(message);
   };
   return (
@@ -262,12 +276,19 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       onClose={onClose}
       save={save}
       /* Compulsory: every invoice of the batch prints it. */
-      check={(x): Record<string, string> => (mayOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {})}
+      check={(x) => {
+        const wrong: Record<string, string> = {};
+        if (mayOrder && !x.engagement_order.trim()) wrong.engagement_order = 'Enter the engagement order: it is printed on the invoices of this batch';
+        if (!x.annexure_type_id) wrong.annexure_type_id = 'Choose the Annexure';
+        if (!x.fee_per_student.trim()) wrong.fee_per_student = 'Enter the course fee';
+        return wrong;
+      }}
     >
       <div className="dialog-text">
         <p>
           The Annexure decides when each invoice is due, the fee what it amounts to.{' '}
-          Save and start configures {b.name} alone. The fee is kept for {b.course_name}: its next batches have it filled in, and each waits for its own Save and start.
+          Save and start configures {b.name} alone.{' '}
+          {oneBatch ? `The fee entered here is for this batch only: the fee of ${b.course_name} and its other batches stay as they are.` : `The fee is kept for ${b.course_name}; its next batches are asked for theirs.`}
         </p>
       </div>
       <h3>Batch</h3>
@@ -306,25 +327,14 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           hint={<Link to="/config/annexures">Add or change an Annexure</Link>}
         />
       </div>
-      <Terms b={b} annexure={v.annexure_type_id} chosen={inForce ? (inForce.milestone_config_set_id ?? '') : v.milestone_config_set_id} />
-      {inForce ? (
-        <>
-          <h3>Fee</h3>
-          <Details
-            items={[
-              ['Fee of the course', feeText(inForce)],
-              ['In force', inForce.effective_to ? `${date(inForce.effective_from)} to ${date(inForce.effective_to)}` : `From ${date(inForce.effective_from)}`],
-              inForce.bid_reference ? ['Bid reference', inForce.bid_reference] : null,
-            ]}
-          />
-          <p className="hint">
-            Filled in from {b.course_name}: kept for every batch of it. <Link to="/config/financials">Course fees</Link> has its versions; a new one there applies from its own date.
-          </p>
-        </>
-      ) : (
-        /* The fee fields know only the fee: the engagement order beside them is not theirs. */
-        <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} />
-      )}
+      <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} />
+      {/* The fee fields know only the fee: the engagement order beside them is not theirs. */}
+      <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} oneBatch={oneBatch} />
+      {oneBatch ? (
+        <p className="hint">
+          Now for {b.course_name}: {inForce.map((f) => `${f.annexure_name}, ${feeText(f)}`).join('; ')}.
+        </p>
+      ) : null}
     </FormDialog>
   );
 }

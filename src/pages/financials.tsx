@@ -90,8 +90,9 @@ export const feeBody = (v: Values) => ({
   effective_to: v.effective_to || null,
 });
 
-/* `active`: for a fee that is put in force at once, which cannot use a draft. `until`: the day it ends by itself, before the next one. */
-export function FeeFields({ form, course, annexure, disabled, active, until }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean; active?: boolean; until?: string | null }) {
+/* `active`: for a fee that is put in force at once, which cannot use a draft. `until`: the day it ends by itself, before the next one.
+   `oneBatch`: a fee of one batch alone, which has no dates of its own. */
+export function FeeFields({ form, course, annexure, disabled, active, until, oneBatch }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean; active?: boolean; until?: string | null; oneBatch?: boolean }) {
   const v = form.values;
   const taxable = v.tax_treatment === 'TAXABLE';
   const unit = { PER_CANDIDATE: 'per student', PER_MONTH: 'per student per month', PER_DAY: 'per student per day' }[v.pricing_method] ?? 'per student';
@@ -123,10 +124,14 @@ export function FeeFields({ form, course, annexure, disabled, active, until }: {
         {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required inputMode="decimal" disabled={disabled} maxLength={6} hint="Change it if the approved rate is different." /> : null}
         {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" disabled={disabled} /> : null}
       </div>
-      <h3>Use</h3>
+      <h3>{oneBatch ? 'Milestones' : 'Use'}</h3>
       <div className="form-grid">
-        <TextField form={form} name="effective_from" label="In force from" type="date" required disabled={disabled} hint="Compared with the start date of a batch." />
-        <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint={until ? `Empty: until ${date(until)}, because from the next day the fee already entered applies.` : 'Empty: until further notice.'} />
+        {oneBatch ? null : (
+          <>
+            <TextField form={form} name="effective_from" label="In force from" type="date" required disabled={disabled} hint="Compared with the start date of a batch." />
+            <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint={until ? `Empty: until ${date(until)}, because from the next day the fee already entered applies.` : 'Empty: until further notice.'} />
+          </>
+        )}
         <SelectField
           form={form}
           name="milestone_config_set_id"
