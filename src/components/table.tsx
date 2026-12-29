@@ -12,6 +12,8 @@ export interface Column<T> {
   tick?: boolean;
   /* Kept on one line. */
   nowrap?: boolean;
+  /* The last column, kept in view at the right while the list scrolls sideways. */
+  keep?: boolean;
 }
 const classOf = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ') || undefined;
 
@@ -37,7 +39,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={classOf(c.num && 'num', c.tick && 'tick')}>
+              <th key={c.key} scope="col" className={classOf(c.num && 'num', c.tick && 'tick', c.keep && 'keep')}>
                 {c.label}
               </th>
             ))}
@@ -47,7 +49,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
           {rows.map((r, i) => (
             <tr key={rowKey(r, i)} className={dim?.(r) ? 'dim' : undefined}>
               {columns.map((c) => (
-                <td key={c.key} className={classOf(c.num && 'num', c.tick && 'tick', c.nowrap && 'nowrap')}>
+                <td key={c.key} className={classOf(c.num && 'num', c.tick && 'tick', c.nowrap && 'nowrap', c.keep && 'keep')}>
                   {c.cell(r, i)}
                 </td>
               ))}
@@ -58,7 +60,7 @@ export function Table<T>({ columns, rows, rowKey, empty, total, caption, pin, di
           <tfoot>
             <tr>
               {columns.map((c) => (
-                <td key={c.key} className={classOf(c.num && 'num')}>
+                <td key={c.key} className={classOf(c.num && 'num', c.keep && 'keep')}>
                   {total[c.key] ?? ''}
                 </td>
               ))}

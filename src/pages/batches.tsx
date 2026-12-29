@@ -142,7 +142,7 @@ export function BatchPage() {
           ) : null}
           {b.status === 'DRAFT' && b.source === 'API' ? (
             <Notice tone="info">
-              This batch came from the other system and waits for its configuration. <Link to="/lobby">See what is missing</Link>
+              This batch came from the other system and waits for its configuration. <Link to={configureLink(b)}>See what is missing</Link>
             </Notice>
           ) : null}
           {b.status === 'APPROVED' && !b.snapshot ? (
@@ -247,6 +247,10 @@ export function BatchPage() {
   );
 }
 
+/* A batch from the API is configured in Started Courses before it can be approved. */
+const toConfigure = (b: Batch) => b.status === 'DRAFT' && b.source === 'API' && !b.configured_at;
+const configureLink = (b: Batch) => `/lobby?state=WAITING&search=${batchSearch(b)}`;
+
 function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
   const can = useCan();
   const approved = b.status === 'APPROVED';
@@ -279,7 +283,12 @@ function BatchActions({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
           Cancel batch
         </button>
       ) : null}
-      {draft && can('batches.approve') ? (
+      {toConfigure(b) && can('financial_config.configure') && can('financial_config.activate') ? (
+        <Link className="btn" to={configureLink(b)}>
+          Configure
+        </Link>
+      ) : null}
+      {draft && !toConfigure(b) && can('batches.approve') ? (
         <button type="button" className="btn" onClick={() => ask({ is: 'approve' })}>
           Approve batch
         </button>

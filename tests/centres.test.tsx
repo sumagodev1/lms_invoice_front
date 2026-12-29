@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { BatchEdit, BatchList } from '../src/pages/batches';
+import { BatchEdit, BatchList, BatchPage } from '../src/pages/batches';
 import { ManagementDashboard } from '../src/pages/dashboard';
 import { CentresPage } from '../src/pages/masters';
+import type { Permission } from '../src/types';
 import { person, sent, serve, show } from './server';
 
 const there = { id: 'n1', name: 'Pune East', code: 'PE', district_name: 'Pune', source: 'API', is_active: true, batches: 3 };
@@ -111,5 +112,36 @@ describe('the management dashboard', () => {
     await waitFor(() => expect(sent(calls, 'GET', '/dashboard/centres')).not.toHaveLength(0));
     expect(await screen.findByRole('heading', { name: 'Courses' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Centres' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a batch that came from the other system', () => {
+  const page = (over: object, ...can: Permission[]) => {
+    serve({
+      'GET /auth/me': { data: person('Asha', 'batches.view', ...can) },
+      'GET /batches/b1': {
+        data: {
+          id: 'b1', external_code: 'TEST-B-0001', status: 'DRAFT', name: 'Batch 1', program_name: 'Program', course_name: 'Course', annexure_type_id: null, batch_quantity: 30, approved_quantity: 28,
+          start_date: '2026-12-01', end_date: '2027-02-28', source: 'API', configured_at: null, field_sources: {}, milestones: [], conflicts: [], purchase_orders: [], invoices: [], snapshot: null, terms_problem: null, ...over,
+        },
+      },
+    });
+    show(<Routes><Route path="/batches/:id" element={<BatchPage />} /></Routes>, '/batches/b1');
+  };
+  it('is configured first: it offers Configure, not Approve', async () => {
+    page({}, 'batches.approve', 'financial_config.configure', 'financial_config.activate');
+    expect(await screen.findByRole('link', { name: 'Configure' })).toHaveAttribute('href', '/lobby?state=WAITING&search=TEST-B-0001');
+    expect(screen.queryByRole('button', { name: 'Approve batch' })).not.toBeInTheDocument();
+  });
+  it('offers neither to someone who may not configure', async () => {
+    page({}, 'batches.approve', 'financial_config.configure');
+    expect(await screen.findByRole('link', { name: 'See what is missing' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Configure' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve batch' })).not.toBeInTheDocument();
+  });
+  it.each([['configured', { configured_at: '2026-12-29T10:00:00Z' }], ['entered by hand', { source: 'MANUAL' }]])('is approved as before once %s', async (_, over) => {
+    page(over, 'batches.approve', 'financial_config.configure', 'financial_config.activate');
+    expect(await screen.findByRole('button', { name: 'Approve batch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Configure' })).not.toBeInTheDocument();
   });
 });

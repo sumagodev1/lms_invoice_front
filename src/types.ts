@@ -289,6 +289,8 @@ interface BatchBase {
   external_id: string | null;
   field_sources: Record<string, string>;
   last_synced_at: string | null;
+  /* When a person configured it in Started Courses; only for a batch from the API. */
+  configured_at: string | null;
   remarks: string | null;
   open_conflicts: number;
   snapshot_revision: number | null;

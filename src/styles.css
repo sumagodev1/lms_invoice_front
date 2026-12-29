@@ -289,8 +289,16 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--border); }
 .tbl-wrap.pin th:first-child, .tbl-wrap.pin tfoot td:first-child { background: var(--surface-2); }
 .tbl-wrap.pin tbody tr:hover td:first-child { background: var(--row-hover); }
+/* The buttons at the end of a wide list stay in view (not on a phone, where they would cover the rest). */
+@media (min-width: 721px) {
+  .tbl .keep .row-actions { gap: 4px; }
+  .tbl .keep .btn.sm { padding-inline: 8px; }
+  .tbl .keep { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 0 var(--border); }
+  .tbl tbody td.keep { background: var(--surface); }
+  .tbl tbody tr:hover td.keep { background: var(--row-hover); }
+}
 /* Read only or no longer in force: greyed as a whole. */
-.tbl tbody tr.dim td, .tbl-wrap.pin tbody tr.dim td:first-child { background: var(--grey-row); }
+.tbl tbody tr.dim td, .tbl tbody tr.dim td.keep, .tbl-wrap.pin tbody tr.dim td:first-child { background: var(--grey-row); }
 @media (max-width: 720px) { .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { min-width: 124px; max-width: 124px; overflow-wrap: break-word; } }
 /* On a tablet or phone a batch is a block with its cards below it, as many beside each other as fit: nothing scrolls sideways. */
 @media (max-width: 1024px) {

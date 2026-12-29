@@ -42,13 +42,13 @@ export function InvoiceTable({ rows, short, empty = 'No invoice yet.', totals }:
           { key: 'total', label: 'Total', num: true, cell: (i) => inr(i.total_amount) },
           { key: 'received', label: 'Received', num: true, cell: (i) => inr(i.received) },
           { key: 'outstanding', label: 'Outstanding', num: true, cell: (i) => (i.status === 'CANCELLED' ? '–' : inr(i.outstanding)) },
-          { key: 'due', label: 'Due date', nowrap: true, cell: (i) => date(i.due_date) },
-          { key: 'status', label: 'Status', cell: (i) => <InvoiceStatus i={i} /> },
+          { key: 'status', label: 'Status and due date', nowrap: true, cell: (i) => (<><InvoiceStatus i={i} /><small>Due {date(i.due_date)}</small></>) },
           ...(can('invoices.download')
             ? [
                 {
                   key: 'doc',
                   label: 'Document',
+                  keep: true,
                   cell: (i: Invoice) => (
                     <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
                       <button type="button" className="btn ghost sm" onClick={() => setPdf(i)}>
