@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, type PageMeta } from '../api';
 import { DownloadButton, PdfDialog } from '../components/files';
 import { FilterBar } from '../components/filters';
@@ -11,7 +11,7 @@ import { Badge, Card, Details, Notice, PageHead, Ready, useToast } from '../comp
 import { count, date, dateTime, inr, label, listed, pct } from '../format';
 import { useFilters, useLoad } from '../hooks';
 import { useCan } from '../session';
-import type { HistoryRow, Invoice, InvoiceFull, Payment } from '../types';
+import type { HistoryRow, Invoice, InvoiceFull, Payment, Regeneration } from '../types';
 import { AddPayment, PaymentTable } from './payments';
 
 /* An invoice's badge: cancelled, or where its payment stands. */
@@ -93,6 +93,59 @@ export function InvoiceList() {
   );
 }
 
+/* ── Regenerate: the fee of the batch was changed after the invoice was issued ─────────────────────────────────────────── */
+type Issued = { id: string; invoice_number: string; total_amount: string; received: string };
+export const useMayRegenerate = () => {
+  const can = useCan();
+  return (i: Issued | null | undefined, r: Regeneration | null | undefined): r is Regeneration => Boolean(i && r && Number(i.received) === 0 && can('invoices.cancel') && can('invoices.generate'));
+};
+export function OldAmount({ i, r }: { i: Issued; r: Regeneration }) {
+  return (
+    <Notice tone="warn">
+      {i.invoice_number} still has the earlier amount, {inr(i.total_amount)}. With the present fee of the batch it is {inr(r.total)}.
+      {Number(i.received) > 0 ? ' Reverse its payments before it can be regenerated.' : ''}
+    </Notice>
+  );
+}
+export function RegenerateDialog({ i, r, onClose, onDone }: { i: Issued; r: Regeneration; onClose: () => void; onDone: (message: string, invoice: Invoice) => void }) {
+  return (
+    <ReasonDialog
+      title={`Regenerate ${i.invoice_number}`}
+      text={
+        <>
+          <table className="money-sum" aria-label="Before and after">
+            <tbody>
+              <tr>
+                <td>Fee</td>
+                <td>
+                  {inr(r.previous_fee)} → {inr(r.fee_per_student)}
+                </td>
+              </tr>
+              <tr>
+                <td>Students</td>
+                <td>{r.previous_quantity === r.quantity ? count(r.quantity) : `${count(r.previous_quantity)} → ${count(r.quantity)}`}</td>
+              </tr>
+              <tr className="sum">
+                <td>Total with GST</td>
+                <td>
+                  {inr(i.total_amount)} → {inr(r.total)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p style={{ marginTop: 12 }}>{i.invoice_number} is cancelled and a new invoice is issued at once, with a new number and the date of today. This cannot be undone. Both stay in the history, with your reason and the amounts.</p>
+        </>
+      }
+      saveLabel="Regenerate invoice"
+      onClose={onClose}
+      save={async (reason) => {
+        const res = await api.post<Invoice>(`/invoices/${i.id}/regenerate`, { reason, expected_total: r.total });
+        onDone(`${res.message}: ${res.data.invoice_number}`, res.data);
+      }}
+    />
+  );
+}
+
 /* ── One invoice ───────────────────────────────────────────────────────────────────────────────────────────────────── */
 export function InvoicePage() {
   const { id } = useParams();
@@ -101,7 +154,9 @@ export function InvoicePage() {
   const invoice = useLoad<InvoiceFull>(`/invoices/${id}`);
   const payments = useLoad<{ payments: Payment[] }>(can('payments.view') ? `/invoices/${id}/payments` : null);
   const history = useLoad<{ changes: HistoryRow[] }>(can('invoices.view_history') ? `/invoices/${id}/history` : null);
-  const [dialog, setDialog] = useState<'payment' | 'cancel' | 'pdf' | null>(null);
+  const [dialog, setDialog] = useState<'payment' | 'cancel' | 'pdf' | 'regenerate' | null>(null);
+  const mayRegenerate = useMayRegenerate();
+  const go = useNavigate();
   const close = () => setDialog(null);
   const reload = () => {
     invoice.reload();
@@ -132,6 +187,11 @@ export function InvoicePage() {
                       </DownloadButton>
                     </>
                   ) : null}
+                  {issued && mayRegenerate(i, i.regenerate) ? (
+                    <button type="button" className="btn" onClick={() => setDialog('regenerate')}>
+                      Regenerate invoice
+                    </button>
+                  ) : null}
                   {issued && can('invoices.cancel') ? (
                     <button type="button" className="btn danger" onClick={() => setDialog('cancel')}>
                       Cancel invoice
@@ -145,6 +205,7 @@ export function InvoicePage() {
                 </>
               }
             />
+            {issued && i.regenerate ? <OldAmount i={i} r={i.regenerate} /> : null}
             {!issued ? (
               <Notice tone="info">
                 Cancelled on {dateTime(i.cancelled_at)} by {i.cancelled_by_name ?? '–'}. Reason: {i.cancel_reason}
@@ -208,6 +269,7 @@ export function InvoicePage() {
             ) : null}
             {dialog === 'payment' ? <AddPayment invoice={i} onClose={close} onDone={(m) => { toast(m); reload(); }} /> : null}
             {dialog === 'pdf' ? <PdfDialog title={`Tax invoice ${i.invoice_number}`} path={`/invoices/${i.id}/download`} query={{ inline: true }} onClose={close} /> : null}
+            {dialog === 'regenerate' && i.regenerate ? <RegenerateDialog i={i} r={i.regenerate} onClose={close} onDone={(m, next) => { toast(m); go(`/invoices/${next.id}`); }} /> : null}
             {dialog === 'cancel' ? (
               <ReasonDialog
                 title={`Cancel ${i.invoice_number}`}

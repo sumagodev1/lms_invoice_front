@@ -517,7 +517,7 @@ function Orders({ batch }: { batch: Batch }) {
 function History({ id }: { id: string }) {
   const list = useLoad<HistoryRow[]>(`/batches/${id}/history`);
   return (
-    <Card title="History" sub="Every change of the batch, its milestones, verifications and API differences." flush>
+    <Card title="History" sub="Every change of the batch, its milestones, invoices, verifications and API differences." flush>
       <Ready of={list}>{(rows) => <HistoryTable rows={rows} caption="History of the batch" />}</Ready>
     </Card>
   );

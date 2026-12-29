@@ -112,7 +112,7 @@ export const label = (code: string | null | undefined): string =>
         .join(' '));
 
 const DONE: Record<string, string> = {
-  create: 'created', update: 'updated', delete: 'deleted', approve: 'approved', reject: 'rejected', cancel: 'cancelled', generate: 'generated', activate: 'activated', deactivate: 'deactivated',
+  create: 'created', update: 'updated', delete: 'deleted', approve: 'approved', reject: 'rejected', cancel: 'cancelled', generate: 'generated', regenerate: 'regenerated', activate: 'activated', deactivate: 'deactivated',
   add: 'added', reverse: 'reversed', submit: 'submitted', withdraw: 'withdrawn', upload: 'uploaded', remove: 'removed', login: 'signed in', logout: 'signed out', open: 'opened', download: 'downloaded', export: 'exported', test: 'tested', replace: 'corrected',
   link: 'linked', mail: 'to be mailed', schedule: 'schedule changed',
 };

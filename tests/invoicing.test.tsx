@@ -363,6 +363,33 @@ describe('the table of courses and milestones', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /Payment received/ })).not.toBeInTheDocument());
   });
 
+  it('regenerates an invoice that is behind the present fee, with a reason and both amounts', async () => {
+    let done = false;
+    const regenerate = { previous_fee: '100.00', fee_per_student: '200.00', previous_quantity: 2, quantity: 2, taxable: '200.00', gst: '36.00', total: '236.00' };
+    const issued = (over: object = {}) => ({ id: 'i1', invoice_number: 'INV/1', invoice_date: '2027-01-01', due_date: '2027-01-31', total_amount: '118.00', received: '0.00', outstanding: '118.00', ...over });
+    const calls = serve({
+      'GET /auth/me': { data: person('Asha', 'invoices.view', 'invoices.generate', 'invoices.cancel') },
+      'GET /invoicing/batches': () => ({ data: [course([
+        milestone(1, { status: 'GENERATED', blockers: [], amounts: null, regenerate: done ? null : regenerate, invoice: done ? issued({ id: 'i2', invoice_number: 'INV/2', total_amount: '236.00', outstanding: '236.00' }) : issued() }),
+        milestone(2, { status: 'PARTIALLY_PAID', blockers: [], amounts: null, regenerate, invoice: issued({ id: 'i3', invoice_number: 'INV/3', received: '18.00', outstanding: '100.00' }) }),
+      ])], meta }),
+      'POST /invoices/i1/regenerate': () => { done = true; return { message: 'Invoice regenerated', data: { id: 'i2', invoice_number: 'INV/2' } }; },
+    });
+    show(<InvoicingGrid />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate invoice: M1, Batch 1' }));
+    expect(screen.queryByRole('button', { name: 'Regenerate invoice: M2, Batch 1' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Reverse its payments to regenerate it/)).toBeInTheDocument();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Regenerate INV/1' }));
+    expect(dialog.getByText('₹118.00 → ₹236.00')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Regenerate invoice' }));
+    expect(sent(calls, 'POST')).toHaveLength(0);
+    await userEvent.type(dialog.getByLabelText(/^Reason/), 'Fee was corrected');
+    await userEvent.click(dialog.getByRole('button', { name: 'Regenerate invoice' }));
+    expect(await screen.findByText('Invoice regenerated: INV/2')).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Fee was corrected', expected_total: '236.00' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Regenerate invoice/ })).not.toBeInTheDocument());
+  });
+
   it('only shows the figures to a role that may only look', async () => {
     serve({ 'GET /auth/me': { data: person('Nisha', 'invoices.view') }, 'GET /invoicing/batches': { data: [course([milestone(1, ready)])], meta } });
     show(<InvoicingGrid />);

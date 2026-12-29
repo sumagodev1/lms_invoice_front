@@ -384,6 +384,13 @@ export interface Verification {
   documents: StoredDocument[];
 }
 
+/* An issued invoice whose batch has another fee now: what it would be issued again at. */
+export interface Regeneration extends Amounts {
+  previous_fee: string;
+  fee_per_student: string;
+  previous_quantity: number;
+  quantity: number;
+}
 export interface GridMilestone {
   id: string;
   sequence: number;
@@ -398,6 +405,7 @@ export interface GridMilestone {
   not_eligible_reason: string | null;
   /* What it would be invoiced at now; null once it has an invoice. */
   amounts: Amounts | null;
+  regenerate?: Regeneration | null;
   /* The last change of its student count, and how many there were. */
   quantity_change: { changes: number; previous_quantity: number; new_quantity: number; changed_by_name: string; changed_at: string } | null;
   invoice: { id: string; invoice_number: string; invoice_date: string; due_date: string; total_amount: string; received: string; outstanding: string } | null;
@@ -524,6 +532,7 @@ export interface InvoiceContent {
 export interface InvoiceFull extends Invoice {
   /* Issued by the system, as was possible before automatic invoices were removed. */
   auto_issued: boolean;
+  regenerate?: Regeneration | null;
   content: InvoiceContent;
 }
 export interface Payment {
@@ -591,6 +600,7 @@ export interface MilestoneDetails {
   amounts: Amounts & { from: 'INVOICE' | 'CALCULATED'; parties_configured?: boolean };
   sac_code: string | null;
   invoice: Invoice | null;
+  regenerate?: Regeneration | null;
   payments: Payment[];
   invoices: Invoice[];
   approvals: { id: string; status: string; event_date: string; submitted_at: string; submitted_by_name: string; decided_at: string | null; decided_by_name: string | null; decision_reason: string | null; placement_percentage: string | null }[];

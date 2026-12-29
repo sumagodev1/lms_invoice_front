@@ -11,7 +11,7 @@ import { countsChanged, useEveryMinute, useFilters, useLoad, useSettled } from '
 import { useCan } from '../session';
 import type { Client, GridBatch, GridMilestone, GridTotals, Invoice, MilestoneDetails, QuantityChange, QuantityPreview } from '../types';
 import { StillNeeded } from './batches';
-import { InvoiceTable } from './invoices';
+import { InvoiceTable, OldAmount, RegenerateDialog, useMayRegenerate } from './invoices';
 import { AddPayment, PaymentTable } from './payments';
 
 const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'NOT_ELIGIBLE', 'CANCELLED'];
@@ -23,7 +23,7 @@ const STATUSES = ['NOT_DUE', 'UPCOMING', 'DUE', 'GENERATED', 'PARTIALLY_PAID', '
  * it is kept and shown.
  */
 type GridMeta = { page: number; limit: number; total: number; totalPages: number; max_milestones: number; totals: GridTotals };
-type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf'; b: GridBatch; m: GridMilestone };
+type GridDialog = { is: 'generate' | 'count' | 'log' | 'payment' | 'pdf' | 'regenerate'; b: GridBatch; m: GridMilestone };
 /* Whether the other system has ended it: only then its completion can be invoiced. */
 const ended = (b: GridBatch) => (b.external_ended_at ? 'ended' : b.end_from ? 'not ended yet' : null);
 export function InvoicingGrid() {
@@ -103,6 +103,17 @@ export function InvoicingGrid() {
       ) : null}
       {dialog?.is === 'count' ? <QuantityDialog milestoneId={dialog.m.id} title={what} onClose={close} onDone={done} /> : null}
       {dialog?.is === 'log' ? <QuantityLog milestoneId={dialog.m.id} title={what} onClose={close} /> : null}
+      {dialog?.is === 'regenerate' && dialog.m.invoice && dialog.m.regenerate ? (
+        <RegenerateDialog
+          i={dialog.m.invoice}
+          r={dialog.m.regenerate}
+          onClose={close}
+          onDone={(message, invoice) => {
+            done(message);
+            if (can('invoices.download')) setPdf(invoice);
+          }}
+        />
+      ) : null}
       {dialog?.is === 'payment' && dialog.m.invoice ? <AddPayment invoice={dialog.m.invoice} onClose={close} onDone={done} /> : null}
       {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
     </>
@@ -134,6 +145,7 @@ const students = (n: number) => `${count(n)} ${n === 1 ? 'student' : 'students'}
 function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (is: GridDialog['is']) => void }) {
   const can = useCan();
   const why = useId();
+  const mayRegenerate = useMayRegenerate();
   const of = `${m.code}, ${b.name}`;
   const change = m.quantity_change;
   const log = change ? (
@@ -169,7 +181,18 @@ function MilestoneCell({ b, m, open }: { b: GridBatch; m: GridMilestone; open: (
             <br />
             Receivable <b>{inr(m.invoice.outstanding)}</b>
           </p>
+          {m.regenerate ? (
+            <p className="ms-why">
+              The fee was changed: now {inr(m.regenerate.total)}
+              {Number(m.invoice.received) > 0 ? '. Reverse its payments to regenerate it' : ''}
+            </p>
+          ) : null}
           <div className="ms-acts">
+            {mayRegenerate(m.invoice, m.regenerate) ? (
+              <button type="button" className="btn sm" onClick={() => open('regenerate')} aria-label={`Regenerate invoice: ${of}`}>
+                Regenerate invoice
+              </button>
+            ) : null}
             {Number(m.invoice.outstanding) > 0 && can('payments.add') ? (
               <button type="button" className="btn sm" onClick={() => open('payment')} aria-label={`Payment received: ${of}`}>
                 Payment received
@@ -444,7 +467,8 @@ export function MilestonePage() {
   const can = useCan();
   const toast = useToast();
   const details = useLoad<MilestoneDetails>(`/batch-milestones/${id}/details`);
-  const [dialog, setDialog] = useState<'generate' | 'quantity' | 'payment' | 'pdf' | null>(null);
+  const [dialog, setDialog] = useState<'generate' | 'quantity' | 'payment' | 'pdf' | 'regenerate' | null>(null);
+  const mayRegenerate = useMayRegenerate();
   /* The invoice just generated: shown at once, with its download. */
   const [pdf, setPdf] = useState<{ id: string; invoice_number: string } | null>(null);
   const close = () => setDialog(null);
@@ -481,6 +505,11 @@ export function MilestonePage() {
                       Add payment
                     </button>
                   ) : null}
+                  {mayRegenerate(inv, d.regenerate) ? (
+                    <button type="button" className="btn" onClick={() => setDialog('regenerate')}>
+                      Regenerate invoice
+                    </button>
+                  ) : null}
                   {!inv && m.can_generate && can('invoices.generate') ? (
                     <button type="button" className="btn" onClick={() => setDialog('generate')}>
                       Generate invoice
@@ -489,6 +518,7 @@ export function MilestonePage() {
                 </>
               }
             />
+            {inv && d.regenerate ? <OldAmount i={inv} r={d.regenerate} /> : null}
             <div className="cols wide-left">
               <div>
                 <Card title="Eligibility">
@@ -593,6 +623,7 @@ export function MilestonePage() {
               </Card>
             ) : null}
             {dialog === 'generate' ? <GenerateDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
+            {dialog === 'regenerate' && inv && d.regenerate ? <RegenerateDialog i={inv} r={d.regenerate} onClose={close} onDone={(message, invoice) => { done(message); if (can('invoices.download')) setPdf(invoice); }} /> : null}
             {dialog === 'quantity' ? <QuantityDialog milestoneId={m.id} title={`${m.code} of ${d.batch.name}`} onClose={close} onDone={done} /> : null}
             {dialog === 'payment' && inv ? <AddPayment invoice={inv} onClose={close} onDone={done} /> : null}
             {pdf ? <PdfDialog title={`Tax invoice ${pdf.invoice_number}`} path={`/invoices/${pdf.id}/download`} query={{ inline: true }} onClose={() => setPdf(null)} /> : null}
