@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { date, dateTime, inr, label, listed, pct } from '../format';
@@ -141,6 +141,12 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   const issued = issuedOf(b);
   const mayFee = can('financial_config.configure');
   const mayOrder = can('batches.edit');
+  /* None of its own yet: the client's, else the last one entered, is filled in. */
+  const suggested = useLoad<{ order: string | null }>(mayOrder && !b.engagement_order ? '/batches/engagement-order' : null, b.client_id ? { client_id: b.client_id } : undefined).data?.order;
+  useEffect(() => {
+    if (suggested && !form.values.engagement_order.trim()) form.set('engagement_order', suggested);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggested]);
   const newOrder = mayOrder && v.engagement_order.trim() !== (b.engagement_order ?? '');
   const byUnit = v.pricing_method !== 'PER_CANDIDATE';
   const now = inForce(v.annexure_type_id);
@@ -276,7 +282,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
           maxLength={200}
           required={Boolean(b.engagement_order)}
           disabled={!mayOrder}
-          hint={b.engagement_order ? 'Printed on the invoices of this batch not issued yet.' : 'Printed on the invoices of this batch not issued yet. Empty: the one of the client.'}
+          hint={b.engagement_order ? 'Printed on the invoices of this batch not issued yet.' : `Printed on the invoices of this batch not issued yet.${suggested && v.engagement_order === suggested ? ' Filled in: change it if this batch has another order.' : ' Empty: the one of the client.'}`}
         />
         <TextField form={form} name="reason" label="Reason for the change" wide rows={2} required maxLength={1000} />
       </div>

@@ -148,6 +148,23 @@ describe('generating an invoice', () => {
     expect(sent(calls, 'POST').map((c) => c.body)).toEqual([{ expected_total: '330400.00', client_po_number: 'TEST/PO/7', client_po_date: '2026-12-05' }]);
   });
 
+  it('fills in the last Batch-wise Order where the batch has none, to keep or change', async () => {
+    const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, client_po_number: null, client_po_date: null, suggested_batch_order: { number: 'TEST/BO/1', date: '2026-12-16' } } };
+    const calls = serve({ ...me, ...clients, 'GET /batch-milestones/m1/details': { data }, 'POST /batch-milestones/m1/invoices': { message: 'Invoice generated', data: { invoice_number: 'INV/2026-27/0012' } } });
+    const onDone = vi.fn();
+    show(<GenerateDialog milestoneId="m1" title="FSD-001, M1" onClose={vi.fn()} onDone={onDone} />);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const number = await dialog.findByLabelText(/Batch-wise Order number/);
+    expect(number).toHaveValue('TEST/BO/1');
+    expect(dialog.getByLabelText(/Batch-wise Order date/)).toHaveValue('2026-12-16');
+    expect(dialog.getByText(/Filled in from the last batch that has one/)).toBeInTheDocument();
+    await userEvent.type(number, '-A');
+    expect(dialog.queryByLabelText(/Reason/)).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Generate invoice' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(sent(calls, 'POST').map((c) => c.body)).toEqual([expect.objectContaining({ client_po_number: 'TEST/BO/1-A', client_po_date: '2026-12-16' })]);
+  });
+
   it('takes the engagement order from the client chosen, on the amount for that client', async () => {
     const data = { ...details['GET /batch-milestones/m1/details'].data, references: { ...references, engagement_order: null, client_engagement_order: 'TEST/WO/02 dated 03/12/2026' } };
     const calls = serve({

@@ -57,6 +57,23 @@ describe('the company', () => {
     await waitFor(() => expect(screen.queryByRole('img', { name: /Logo of/ })).not.toBeInTheDocument());
   });
 
+  it('fills in the engagement order of a client that has none; it is kept only when saved, and can be typed over', async () => {
+    const client = { id: 'c1', name: 'First Client', billing_address: '1 Test Road', state: 'Maharashtra', state_code: '27', country: 'India', gstin: null, buyer_name: null, vendor_code: null, engagement_order: null, is_active: true, is_default: true };
+    const calls = serve({
+      'GET /auth/me': { data: person('Asha', 'settings.view', 'settings.configure', 'batches.view') },
+      'GET /company': { data: company() }, 'GET /clients': { data: [client] }, 'PUT /clients/c1': { message: 'Client saved', data: client },
+      'GET /batches/engagement-order': { data: { order: 'TEST/WO/03 dated 10/12/2026', from: 'LAST_BATCH', batch_order: null } },
+    });
+    show(<SettingsPage />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Clients' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const order = within(screen.getByRole('dialog')).getByLabelText(/^Engagement order/);
+    await waitFor(() => expect(order).toHaveValue('TEST/WO/03 dated 10/12/2026'));
+    await userEvent.type(order, ' A');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(calls, 'PUT')[0]?.body).toMatchObject({ engagement_order: 'TEST/WO/03 dated 10/12/2026 A' }));
+  });
+
   it('can only be looked at without the permission to change it', async () => {
     serve({ 'GET /auth/me': { data: person('Asha', 'settings.view') }, 'GET /company': { data: company() } });
     show(<SettingsPage />);

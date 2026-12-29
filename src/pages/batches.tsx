@@ -615,10 +615,16 @@ function BatchForm({ batch }: { batch?: Batch }) {
   const centres = useLoad<Centre[]>('/centres');
   const clients = useLoad<Client[]>('/clients', { active: true });
   /* The engagement order to fill in when the batch has none: the client's, else the last one entered. */
-  const suggestion = useLoad<{ order: string | null; from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null }>('/batches/engagement-order', v.client_id ? { client_id: v.client_id } : undefined);
+  const suggestion = useLoad<{ order: string | null; from: 'CLIENT' | 'LAST_BATCH' | 'OTHER_CLIENT' | null; batch_order?: { number: string; date: string } | null }>('/batches/engagement-order', v.client_id ? { client_id: v.client_id } : undefined);
   const suggested = suggestion.data;
   useEffect(() => {
     if (suggested?.order && !form.values.engagement_order.trim()) form.set('engagement_order', suggested.order);
+    /* The Batch-wise Order with its date, unless the batch has one, or a purchase order issued here that is printed instead. */
+    const po = suggested?.batch_order;
+    if (po && !form.values.client_po_number.trim() && !form.values.client_po_date && !batch?.purchase_orders?.some((x) => x.status === 'ISSUED')) {
+      form.set('client_po_number', po.number);
+      form.set('client_po_date', po.date);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggested]);
   const { busy, error, run } = useAction();
@@ -685,7 +691,7 @@ function BatchForm({ batch }: { batch?: Batch }) {
           <TextField form={form} name="approved_quantity" label="Approved candidates" inputMode="numeric" disabled={!!batch?.students_from} hint={batch?.students_from ? `Kept in ${batch.students_from}: a change there comes here by itself. The count of one invoice is changed in Course Invoicing.` : 'When known. Not more than the batch quantity.'} />
           <TextField form={form} name="start_date" label="Start date" type="date" required />
           <TextField form={form} name="end_date" label="End date" type="date" required hint={batch?.end_from ? (batch.external_ended_at ? `The batch ended in ${batch.end_from}.` : `The planned day. When the batch ends in ${batch.end_from}, the real one comes here by itself.`) : undefined} />
-          <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint="The client's own order number, printed on the invoices." />
+          <TextField form={form} name="client_po_number" label="Client PO number" maxLength={60} hint={`The client's own order number (Batch-wise Order), printed on the invoices.${suggested?.batch_order && !batch?.client_po_number && v.client_po_number === suggested.batch_order.number ? ' Filled in from the last batch that has one: change it if this batch has another order.' : ''}`} />
           <TextField form={form} name="client_po_date" label="Client PO date" type="date" hint="Printed with the order number: 6500000000 dated 02/12/2026." />
           <TextField form={form} name="engagement_order" label="Engagement Order" required wide maxLength={200} hint={orderHint(batch?.engagement_order ?? null, v.engagement_order, suggested ?? null)} />
           <SelectField form={form} name="client_id" label="Client (Bill To)" empty="The default client" options={pick(clients.data, v.client_id)} />

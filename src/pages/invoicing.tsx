@@ -300,8 +300,8 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
   const [start] = useState<Refs & { quantity: string; client_id: string }>(() => ({
     quantity: String(d.quantities.invoice),
     client_id: r.client?.id ?? '',
-    client_po_number: r.client_po_number ?? '',
-    client_po_date: r.client_po_date ?? '',
+    client_po_number: r.client_po_number ?? r.suggested_batch_order?.number ?? '',
+    client_po_date: r.client_po_date ?? (r.client_po_number ? null : r.suggested_batch_order?.date) ?? '',
     /* The client's order comes first (Q-72); the one typed for the batch only when the client has none. */
     engagement_order: r.client_engagement_order ?? r.engagement_order ?? '',
   }));
@@ -402,7 +402,7 @@ function GenerateForm({ d, title, onClose, onDone, reload }: { d: MilestoneDetai
           label="Batch-wise Order number"
           required={!r.purchase_order}
           maxLength={60}
-          hint={sarthiPo ? `Printed now: purchase order ${sarthiPo.number} dated ${date(sarthiPo.date)}. Enter the client's order to print it instead.` : 'The order of the client for this batch.'}
+          hint={sarthiPo ? `Printed now: purchase order ${sarthiPo.number} dated ${date(sarthiPo.date)}. Enter the client's order to print it instead.` : !r.client_po_number && r.suggested_batch_order && v.client_po_number === r.suggested_batch_order.number ? 'Filled in from the last batch that has one: change it if this batch has another order.' : 'The order of the client for this batch.'}
         />
         <TextField form={form} name="client_po_date" label="Batch-wise Order date" type="date" required={!sarthiPo} hint="Printed with the number: 6500000000 dated 02/12/2026." />
         <SelectField

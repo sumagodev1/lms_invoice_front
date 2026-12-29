@@ -270,7 +270,14 @@ function Clients() {
 }
 
 function ClientDialog({ row, onClose, onDone }: { row: Client | null; onClose: () => void; onDone: (m: string) => void }) {
+  const can = useCan();
   const form = useForm(fill(CLIENT, row));
+  /* A client without an order: the default client's, else the last one entered, is filled in to keep or change. */
+  const suggested = useLoad<{ order: string | null }>(!row?.engagement_order && can('batches.view') ? '/batches/engagement-order' : null).data?.order;
+  useEffect(() => {
+    if (suggested && !form.values.engagement_order.trim()) form.set('engagement_order', suggested);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggested]);
   return (
     <FormDialog title={row ? `Edit ${row.name}` : 'Add client'} size="wide" form={form} onClose={onClose} save={async () => onDone((row ? await api.put(`/clients/${row.id}`, bodyOf(form.values)) : await api.post('/clients', bodyOf(form.values))).message)}>
       <div className="form-grid">
@@ -279,7 +286,7 @@ function ClientDialog({ row, onClose, onDone }: { row: Client | null; onClose: (
         <Place form={form} gst="GST number" />
         <TextField form={form} name="buyer_name" label="Buyer name" maxLength={200} hint="Printed only when it is filled in." />
         <TextField form={form} name="vendor_code" label="Vendor code" maxLength={60} />
-        <TextField form={form} name="engagement_order" label="Engagement order" wide maxLength={200} hint="The client's order that engages you, printed on its invoices as it is written here, such as WO/2026-27/01 dated 01/12/2026." />
+        <TextField form={form} name="engagement_order" label="Engagement order" wide maxLength={200} hint={`The client's order that engages you, printed on its invoices as it is written here, such as WO/2026-27/01 dated 01/12/2026.${suggested && form.values.engagement_order === suggested ? ' Filled in from the one used before: saved only when you press Save.' : ''}`} />
         <CheckField form={form} name="is_active" label="Active" />
       </div>
     </FormDialog>

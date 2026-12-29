@@ -420,6 +420,22 @@ describe('a batch that is already configured', () => {
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Fee was wrong', reissue_invoices: ['i1'] });
   });
 
+  it('fills in the engagement order of a configured batch that has none', async () => {
+    const none = set();
+    Object.assign(none.row, { engagement_order: null });
+    Object.assign(none.full, { engagement_order: null });
+    const calls = serve({ ...routes(none), 'GET /batches/engagement-order': { data: { order: 'TEST/WO/03 dated 10/12/2026', from: 'CLIENT' } }, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    await waitFor(() => expect(dialog.getByLabelText(/^Engagement Order/)).toHaveValue('TEST/WO/03 dated 10/12/2026'));
+    await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Order entered');
+    await userEvent.click(dialog.getByRole('button', { name: 'Change configuration' }));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Order entered', engagement_order: 'TEST/WO/03 dated 10/12/2026' });
+  });
+
   it('takes another pricing and engagement order in the same form', async () => {
     const calls = serve({ ...routes(set()), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);

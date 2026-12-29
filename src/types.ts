@@ -617,6 +617,8 @@ export interface InvoiceReferences {
   client_po_number: string | null;
   client_po_date: string | null;
   purchase_order: { number: string; date: string } | null;
+  /* The last one entered, where the batch has neither: filled in to keep or change. */
+  suggested_batch_order?: { number: string; date: string } | null;
 }
 
 export interface QuantityPreview {
