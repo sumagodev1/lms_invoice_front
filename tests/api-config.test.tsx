@@ -60,6 +60,15 @@ it('lists the calls that changed something, all of them on request, and what one
   expect(calls.filter((c) => c.path.includes('/api-sync-logs/')).length).toBe(1);
 });
 
+it('says in the list when the schedule does not run', async () => {
+  const at = (last_checked_at: string) => ({ ...saved, last_checked_at, updated_at: '2026-01-01T00:00:00.000Z' });
+  serve({ 'GET /auth/me': { data: keeper }, 'GET /api-configs': { data: [{ ...at('2026-01-02T00:00:00.000Z'), name: 'Stopped' }, { ...at(new Date().toISOString()), id: 'k2', name: 'Running' }] }, 'GET /api-sync-logs': { data: [] } });
+  show(<ApiList />);
+  const row = async (name: string) => within((await screen.findByRole('link', { name })).closest('tr')!);
+  expect((await row('Stopped')).getByText(/^Not running now/)).toBeInTheDocument();
+  expect((await row('Running')).queryByText(/^Not running now/)).not.toBeInTheDocument();
+});
+
 it('the address is kept as server and path; what stands behind it becomes a parameter', () => {
   expect(split(`${ADDRESS}?started_from=2026-12-01&x=1`, [{ name: 'x', value: '2' }])).toEqual({
     base_url: 'https://ipp.example.test', endpoint: '/api/v1/ipp/integrations/invoicing/batches', request_params: [{ name: 'x', value: '2' }, { name: 'started_from', value: '2026-12-01' }],

@@ -14,6 +14,7 @@ import type { ApiConfig, SyncLog } from '../types';
 export function ApiList() {
   const can = useCan();
   const list = useLoad<ApiConfig[]>('/api-configs');
+  useEveryMinute(list.reload);
   return (
     <>
       <PageHead
@@ -36,7 +37,7 @@ export function ApiList() {
             empty="No API is connected. Batches can still be entered by hand."
             columns={[
               { key: 'name', label: 'Connection', cell: (c) => (<><Link to={`/config/api/${c.id}`}>{c.name}</Link><small>{c.base_url}</small></>) },
-              { key: 'every', label: 'Runs', cell: (c) => (c.is_enabled && c.sync_frequency_minutes ? (c.sync_frequency_minutes === 1 ? 'Every minute' : `Every ${c.sync_frequency_minutes} minutes`) : 'Only by hand') },
+              { key: 'every', label: 'Runs', cell: (c) => (<>{c.is_enabled && c.sync_frequency_minutes ? (c.sync_frequency_minutes === 1 ? 'Every minute' : `Every ${c.sync_frequency_minutes} minutes`) : 'Only by hand'}{overdue(c) ? <small>Not running now: the scheduled jobs of the server are off (JOBS_ENABLED)</small> : null}</>) },
               { key: 'on', label: 'Status', cell: (c) => <OnOff on={c.is_enabled} yes="On" /> },
               { key: 'last', label: 'Last call', cell: (c) => (<>{c.last_status ? <Badge status={c.last_status} /> : '–'}<small>{dateTime(c.last_checked_at)}</small></>) },
               { key: 'synced', label: 'Last synchronized', nowrap: true, cell: (c) => dateTime(c.last_synced_at) },
