@@ -396,9 +396,28 @@ describe('a batch that is already configured', () => {
     /* With a payment on it: not before that is reversed. */
     s.full.invoices[0]!.has_payment = true;
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    dialog = await open(/^A payment is recorded on INV\/1: the Annexure can change only after/);
+    dialog = await open(/^A payment is recorded on INV\/1: the Annexure can change, and the invoice be corrected, only after/);
+    expect(dialog.queryByLabelText(/^Also correct/)).not.toBeInTheDocument();
     expect(dialog.getByLabelText(/^Annexure/)).toBeDisabled();
     expect(dialog.getByText(/^A payment is recorded on INV\/1: reverse it first/)).toBeInTheDocument();
+  });
+
+  it('issues the invoices again on the new fee when that is ticked', async () => {
+    const may = { data: { ...invoicer, permissions: [...invoicer.permissions, 'invoices.cancel', 'invoices.generate'] } };
+    const calls = serve({ ...routes(set('GENERATED')), 'GET /auth/me': may, 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed. Issued again: INV/2.' } });
+    show(<LobbyPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP batch 1' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change the configuration of IPP batch 1' }));
+    const tick = dialog.getByLabelText('Also correct the issued invoice: INV/1');
+    expect(tick).not.toBeChecked();
+    expect(dialog.getByText(/^Not ticked: INV\/1 keeps its amount/)).toBeInTheDocument();
+    await userEvent.click(tick);
+    expect(dialog.getByText(/^INV\/1 is cancelled with the reason below and issued again at once/)).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/^Reason for the change/), 'Fee was wrong');
+    await userEvent.click(dialog.getByRole('button', { name: 'Change and issue again' }));
+    expect(await screen.findByText(/Issued again: INV\/2/)).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Fee was wrong', reissue_invoices: ['i1'] });
   });
 
   it('takes another pricing and engagement order in the same form', async () => {
