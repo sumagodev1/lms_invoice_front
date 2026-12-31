@@ -76,7 +76,7 @@ describe('an Annexure', () => {
 
   it('shows how the wording reads while it is changed', async () => {
     const calls = page({ 'PATCH /annexure-types/a2': (c) => ({ message: 'Annexure type saved', data: annexure(c.body as object) }) }, ...all);
-    expect(await screen.findByText(/Full Stack Development – Batch FSD-001 – Mid-Course/)).toBeInTheDocument();
+    expect(await screen.findByText(/Full Stack Development – Batch IPP-B-0001 – Mid-Course/)).toBeInTheDocument();
     const text = screen.getByLabelText(/Description of service/);
     await userEvent.click(text);
     await userEvent.keyboard('{End}');

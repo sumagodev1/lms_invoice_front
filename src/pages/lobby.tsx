@@ -14,8 +14,8 @@ import type { AnnexureType, ApiConfig, Course, FinancialConfig, LobbyBatch } fro
 
 /*
  * The started courses (docs/OPEN_QUESTIONS.md, Q-45 and Q-58). On top those whose invoicing waits for something; each says what,
- * and once nothing is missing its milestones start by themselves. Below them those already configured: read only, and changed
- * only after the message that says so.
+ * and once nothing is missing its milestones start by themselves. Below them those already configured: changed only
+ * on purpose, with Change and a reason.
  */
 const STATES = { '': 'All', WAITING: 'To configure', CONFIGURED: 'Already configured' } as const;
 type State = keyof typeof STATES;
@@ -45,7 +45,7 @@ export function LobbyPage() {
   }, [ask, reload, recount]);
   return (
     <>
-      <PageHead title="Started Courses" sub="Every batch started in the other system. Configure the ones on top; a batch that is already configured is read only." />
+      <PageHead title="Started Courses" sub="Every batch started in the other system. Configure the ones on top; a batch that is already configured can still be changed, with a reason." />
       <Tabs
         name="Started courses"
         value={(filters.values.state in STATES ? filters.values.state : '') as State}

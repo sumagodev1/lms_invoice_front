@@ -313,7 +313,7 @@ function Wording({ form, disabled, first }: { form: Form<Values>; disabled: bool
     });
   };
   const sample: Record<string, string> = {
-    PROGRAM: 'Skill Development Programme', COURSE: 'Full Stack Development', BATCH: 'FSD-001', CENTRE: 'Sample Centre', ANNEXURE: form.values.name, MILESTONE_NO: String(first?.sequence ?? 1), MILESTONE_CODE: first?.code ?? 'M1',
+    PROGRAM: 'Skill Development Programme', COURSE: 'Full Stack Development', BATCH: 'IPP-B-0001', CENTRE: 'Sample Centre', ANNEXURE: form.values.name, MILESTONE_NO: String(first?.sequence ?? 1), MILESTONE_CODE: first?.code ?? 'M1',
     MILESTONE: first?.name ?? 'Training Commencement', MILESTONE_DESCRIPTION: first?.description ?? 'Description of the milestone', PERCENTAGE: pct(first?.percentage ?? '50').replace('%', ''), DURATION: '3 months',
   };
   return (

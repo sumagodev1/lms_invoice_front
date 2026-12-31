@@ -315,10 +315,11 @@ describe('a batch that is already configured', () => {
     'GET /financial-configs': { data: [fee('f1', 'a1'), fee('f2', 'a2', { fee_per_student: '11800.00', fee_includes_gst: true })] },
   });
 
-  it('is listed as read only next to the ones to configure, and says so before anything can be changed', async () => {
+  it('is listed as configured next to the ones to configure, and says so before anything can be changed', async () => {
     const calls = serve({ ...routes(set()), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
     show(<LobbyPage />);
     const row = within((await screen.findByRole('link', { name: 'IPP-B-0001 · IPP batch 1' })).closest('tr')!);
+    expect(screen.getByText(/already configured can still be changed, with a reason/)).toBeInTheDocument();
     /* Marked under Next step, where the others have their button. */
     expect(within(row.getAllByRole('cell').at(-1)!).getByText('Already configured')).toBeInTheDocument();
     expect(row.getByText('Annexure 1, ₹10,000.00 per student, GST 18% extra')).toBeInTheDocument();
