@@ -364,8 +364,10 @@ export interface Batch extends BatchBase {
     revision: number;
     reason: string | null;
     created_at: string;
-    terms: { financial: FinancialTerms; annexure_row?: RowOfTerms; milestone_set: { name: string; version: number } };
+    terms: { financial: FinancialTerms; annexure_row?: RowOfTerms; milestone_set: { name: string; version: number }; milestones: MilestoneItem[] };
   } | null;
+  /* Payment terms in force since that the batch does not have: it gets them only when asked for. */
+  newest_terms?: { milestone_set: { name: string; version: number }; milestones: MilestoneItem[] } | null;
   conflicts: Conflict[];
   purchase_orders?: { id: string; po_number: string; status: 'ISSUED' | 'CANCELLED' }[];
   terms_problem: string | null;

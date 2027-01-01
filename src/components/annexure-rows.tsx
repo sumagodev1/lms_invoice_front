@@ -322,7 +322,7 @@ const RowDetails = ({ r, columns }: { r: AnnexureRow; columns: { label: string }
   </section>
 );
 
-export function RowField<T extends { annexure_row_id: string }>({ form, of, disabled, onPick }: { form: Form<T>; of: ReturnType<typeof useAnnexureRows>; disabled?: boolean; onPick?: () => void }): ReactNode {
+export function RowField<T extends { annexure_row_id: string }>({ form, of, disabled, saved, onPick }: { form: Form<T>; of: ReturnType<typeof useAnnexureRows>; disabled?: boolean; saved?: boolean; onPick?: () => void }): ReactNode {
   if (of.failed) return <Notice tone="warn">{of.failed}</Notice>;
   if (!of.rows.length) return null;
   return (
@@ -335,9 +335,12 @@ export function RowField<T extends { annexure_row_id: string }>({ form, of, disa
       wide
       disabled={disabled}
       empty="Choose the Sr. No."
-      options={[...of.rows.map((r) => ({ value: r.id, label: `${r.sr_no}. ${r.programme}${r.duration ? ` (${r.duration})` : ''}` })), { value: NO_ROW, label: 'None of these rows: the general payment terms' }]}
+      options={[
+        /* Its row is in no later file: the batch may keep it. */
+        ...(saved && !of.row && form.values.annexure_row_id !== NO_ROW ? [{ value: form.values.annexure_row_id, label: 'The row this batch has (not in the present table)' }] : []),
+        ...of.rows.map((r) => ({ value: r.id, label: `${r.sr_no}. ${r.programme}${r.duration ? ` (${r.duration})` : ''}` })), { value: NO_ROW, label: 'None of these rows: the general payment terms' }]}
       onPick={onPick}
-      hint={of.row && !of.row.terms ? 'This row has no payment terms of its own, so the general ones apply.' : 'Its payment terms apply, and its Sr. No. and duration are printed on the invoices.'}
+      hint={saved ? 'Its Sr. No. and duration are printed on the invoices. Another one brings its own payment terms.' : of.row && !of.row.terms ? 'This row has no payment terms of its own, so the general ones apply.' : 'Its payment terms apply, and its Sr. No. and duration are printed on the invoices.'}
     />
     {of.row ? <RowDetails r={of.row} columns={of.columns} /> : null}
     </>

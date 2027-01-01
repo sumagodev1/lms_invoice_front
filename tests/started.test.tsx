@@ -299,10 +299,11 @@ describe('the courses that have started', () => {
 describe('a batch that is already configured', () => {
   const FEE = { fee_per_student: '10000.00', fee_includes_gst: false, tax_treatment: 'TAXABLE', gst_rate: '18.00', pricing_method: 'PER_CANDIDATE', billing_units: null };
   const ms = (code: string, status: string) => ({ id: code, code, name: code, percentage: '50.00', status, invoiced: status !== 'NOT_DUE', expected_date: null, invoice_quantity: 28, eligibility_condition: '', blockers: [], can_generate: false, not_eligible: false, not_eligible_reason: null });
+  const item = (sequence: number, name: string, percentage: string, date_method: string) => ({ sequence, code: `M${sequence}`, name, percentage, date_method, date_value: null, fixed_date: null });
   const set = (status = 'NOT_DUE') => {
     const milestones = [ms('M1', status), ms('M2', 'NOT_DUE')];
     const row = waiting({ status: 'APPROVED', state: 'CONFIGURED', annexure_type_id: 'a1', annexure_name: 'Annexure 1', needs: [], configured: { revision: 1, at: '2026-12-19T08:00:00.000Z', by: null, annexure_name: 'Annexure 1', ...FEE, milestones } });
-    const full = { ...row, milestones, invoices: status === 'NOT_DUE' ? [] : [{ id: 'i1', invoice_number: 'INV/1', milestone_code: 'M1', has_payment: false }], conflicts: [], field_sources: {}, purchase_orders: [{ id: 'po1', po_number: 'PO/1', status: 'ISSUED' }], snapshot: { revision: 1, reason: null, created_at: '2026-12-19T08:00:00.000Z', terms: { financial: { ...FEE, version: 1, bid_reference: null }, milestone_set: { name: 'Default', version: 1 } } } };
+    const full = { ...row, milestones, invoices: status === 'NOT_DUE' ? [] : [{ id: 'i1', invoice_number: 'INV/1', milestone_code: 'M1', has_payment: false }], conflicts: [], field_sources: {}, purchase_orders: [{ id: 'po1', po_number: 'PO/1', status: 'ISSUED' }], snapshot: { revision: 1, reason: null, created_at: '2026-12-19T08:00:00.000Z', terms: { financial: { ...FEE, version: 1, bid_reference: null }, milestone_set: { name: 'Default', version: 1 }, milestones: [item(1, 'First half', '50.00', 'START_DATE'), item(2, 'Second half', '50.00', 'END_DATE')] } } };
     return { row, full };
   };
   const fee = (id: string, annexure_type_id: string, over: object = {}) => ({ id, annexure_type_id, effective_from: '2026-11-13', effective_to: null, bid_reference: null, ...FEE, ...over });
@@ -351,6 +352,34 @@ describe('a batch that is already configured', () => {
     expect(await screen.findByText('Configuration of the batch changed.')).toBeInTheDocument();
     expect(sent(calls, 'POST')[0]!.body).toEqual({ reason: 'Wrong Annexure chosen', annexure_type_id: 'a2' });
   });
+
+  it('keeps its payment terms with a new fee; the newest of the Annexure only when ticked', async () => {
+    const s = set();
+    Object.assign(s.full, { newest_terms: { milestone_set: { name: 'Default', version: 2 }, milestones: [item(1, 'All at the end', '100.00', 'END_DATE')] } });
+    const calls = serve({ ...routes(s), 'POST /batches/b1/revise-terms': { message: 'Configuration of the batch changed.' } });
+    show(<LobbyPage />);
+    const open = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Change: IPP-B-0001 · IPP batch 1' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Change it anyway' }));
+      const d = within(await screen.findByRole('dialog'));
+      await userEvent.type(d.getByLabelText(/^Reason for the change/), 'New rate');
+      return d;
+    };
+    let d = await open();
+    const terms = () => within(d.getByRole('table', { name: 'Payment terms of this batch' }));
+    expect(terms().getByText('First half')).toBeInTheDocument();
+    await userEvent.clear(d.getByLabelText(/^Course fee per student/));
+    await userEvent.type(d.getByLabelText(/^Course fee per student/), '12000');
+    await userEvent.click(d.getByRole('button', { name: 'Change configuration' }));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    expect(sent(calls, 'POST')[0]!.body).not.toHaveProperty('newest_terms');
+    d = await open();
+    await userEvent.click(d.getByLabelText('Use the newest payment terms of the Annexure'));
+    expect(terms().getByText('All at the end')).toBeInTheDocument();
+    await userEvent.click(d.getByRole('button', { name: 'Change configuration' }));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(2));
+    expect(sent(calls, 'POST')[1]!.body).toEqual({ reason: 'New rate', newest_terms: true });
+  }, 20000);
 
   it('takes another fee, saying that it is of this batch only; the Annexure is fixed once there is an invoice', async () => {
     const calls = serve({ ...routes(set('GENERATED')), 'POST /batches/b1/revise-terms': refused(422, 'Validation failed', [{ field: 'body.fee.fee_per_student', message: 'Per student course fee must be more than 0' }]) });

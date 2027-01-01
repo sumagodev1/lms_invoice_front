@@ -6,7 +6,7 @@ import { useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
 import { GST_RATE } from '../pages/financials';
 import { useCan } from '../session';
-import type { AnnexureRow, AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
+import type { AnnexureRow, AnnexureType, Batch, FinancialConfig, MilestoneConfig, MilestoneItem } from '../types';
 import { NO_ROW, RowField, rowName, useAnnexureRows } from './annexure-rows';
 import { CheckField, FormDialog, SelectField, TextField, useForm } from './form';
 import { Table } from './table';
@@ -17,6 +17,22 @@ import { Modal, Notice, Ready } from './ui';
 type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_treatment' | 'gst_rate' | 'pricing_method' | 'billing_units'> & { own_fee?: boolean };
 const unit = (f: Pick<Fee, 'pricing_method' | 'billing_units'>) => (f.pricing_method === 'PER_CANDIDATE' ? 'per student' : `per student and ${f.pricing_method === 'PER_MONTH' ? 'month' : 'day'}, ${f.billing_units} ${f.pricing_method === 'PER_MONTH' ? 'months' : 'days'}`);
 export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}${f.own_fee ? ', for this batch only' : ''}`;
+
+const TermsTable = ({ of, items }: { of: string; items: MilestoneItem[] }) => (
+  <div style={{ marginTop: 14 }}>
+    <Table
+      caption={`Payment terms of ${of}`}
+      rows={items}
+      rowKey={(i) => String(i.sequence)}
+      empty=""
+      columns={[
+        { key: 'name', label: 'Invoice', cell: (i): ReactNode => (<><b>{i.code}</b> {i.name}</>) },
+        { key: 'share', label: 'Share', num: true, cell: (i) => pct(i.percentage) },
+        { key: 'when', label: 'When', cell: expected },
+      ]}
+    />
+  </div>
+);
 
 /* The payment terms a batch would get from an Annexure: those of its row in the table, else those chosen for the fee, else those of its course, its program, or of every course. */
 export function Terms({ b, annexure, chosen, row }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string; chosen?: string; row?: AnnexureRow | null }) {
@@ -36,21 +52,7 @@ export function Terms({ b, annexure, chosen, row }: { b: { start_date: string | 
         {chosen ? 'The chosen milestone configuration is not' : 'This Annexure has no payment terms'} in force on {date(b.start_date)}, the start date of the batch. <Link to={`/config/annexures/${annexure}`}>Let them apply from that day or earlier</Link>, then come back.
       </Notice>
     );
-  return (
-    <div style={{ marginTop: 14 }}>
-      <Table
-        caption={`Payment terms of ${set.annexure_name}`}
-        rows={set.items}
-        rowKey={(i) => String(i.sequence)}
-        empty=""
-        columns={[
-          { key: 'name', label: 'Invoice', cell: (i): ReactNode => (<><b>{i.code}</b> {i.name}</>) },
-          { key: 'share', label: 'Share', num: true, cell: (i) => pct(i.percentage) },
-          { key: 'when', label: 'When', cell: expected },
-        ]}
-      />
-    </div>
-  );
+  return <TermsTable of={set.annexure_name} items={set.items} />;
 }
 
 const INVOICED = ['GENERATED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'];
@@ -140,7 +142,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   const startsFrom = (annexure: string) => ownOf(annexure) ?? inForce(annexure);
   /* The row of an Annexure: under the present one that of the batch, under another it is chosen anew. */
   const rowOf = (annexure: string) => (annexure === b.annexure_type_id ? (b.annexure_row_id ?? NO_ROW) : '');
-  const form = useForm({ annexure_type_id: b.annexure_type_id, annexure_row_id: rowOf(b.annexure_type_id), reissue: false, reason: '', engagement_order: b.engagement_order ?? '', ...feeValues(startsFrom(b.annexure_type_id)) });
+  const form = useForm({ annexure_type_id: b.annexure_type_id, annexure_row_id: rowOf(b.annexure_type_id), newest: false, reissue: false, reason: '', engagement_order: b.engagement_order ?? '', ...feeValues(startsFrom(b.annexure_type_id)) });
   const v = form.values;
   const rows = useAnnexureRows(v.annexure_type_id, v.annexure_row_id);
   const taxable = v.gst === 'TAXABLE';
@@ -169,6 +171,9 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
     for (const [k, x] of Object.entries(feeValues(f))) form.set(k as keyof typeof NO_FEE, x as never);
   };
   const other = v.annexure_type_id !== b.annexure_type_id;
+  /* Under the same Annexure and row it keeps the payment terms it has, unless the newest are ticked. */
+  const keeps = !other && v.annexure_row_id === rowOf(b.annexure_type_id);
+  const newer = keeps ? b.newest_terms : null;
   const paid = paidOf(b);
   const locked = issued.length > 0 && (paid.length > 0 || !can('invoices.cancel'));
   const cancels = other ? b.invoices : [];
@@ -186,6 +191,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
         ...(cancels.length ? { cancel_invoices: cancels.map((i) => i.id) } : {}),
         ...(reissues ? { reissue_invoices: b.invoices.map((i) => i.id) } : {}),
         ...(newOrder ? { engagement_order: v.engagement_order.trim() } : {}),
+        ...(newer && v.newest ? { newest_terms: true } : {}),
         ...(courseFee ? { course_fee: true } : {}),
         ...(newFee
           ? { fee: { fee_per_student: v.fee_per_student.trim(), pricing_method: v.pricing_method, billing_units: byUnit ? v.billing_units.trim() || null : null, tax_treatment: v.gst, gst_rate: taxable ? v.gst_rate.trim() : '0', fee_includes_gst: taxable && v.fee_includes_gst } }
@@ -237,7 +243,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
                   : `Another Annexure cancels ${numbers}.`
           }
         />
-        <RowField form={form} of={rows} />
+        <RowField form={form} of={rows} saved={keeps} />
       </div>
       {cancels.length ? (
         <div style={{ marginTop: 14 }}>
@@ -246,7 +252,13 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
           </Notice>
         </div>
       ) : null}
-      <Terms b={b} annexure={v.annexure_type_id} row={rows.row} />
+      {keeps ? <TermsTable of="this batch" items={newer && v.newest ? newer.milestones : b.snapshot!.terms.milestones} /> : <Terms b={b} annexure={v.annexure_type_id} row={rows.row} />}
+      {newer ? (
+        <div style={{ marginTop: 14 }}>
+          <CheckField form={form} name="newest" label="Use the newest payment terms of the Annexure" />
+          <p className="hint">{v.newest ? 'The batch moves to the newest payment terms, for the invoices not issued yet.' : 'The Annexure has newer payment terms. Not ticked: this batch keeps the ones it started with.'}</p>
+        </div>
+      ) : null}
       {!now && !own ? (
         <div style={{ marginTop: 14 }}>
           <Notice tone={mayFee ? 'info' : 'warn'}>
