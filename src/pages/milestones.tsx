@@ -25,7 +25,6 @@ interface ItemForm {
   description: string;
   percentage: string;
   eligibility_type: string;
-  eligibility_condition: string;
   date_method: string;
   date_value: string;
   fixed_date: string;
@@ -38,11 +37,11 @@ interface ItemForm {
 }
 let nextKey = 1;
 const newItem = (n: number): ItemForm => ({
-  key: nextKey++, code: `M${n}`, name: '', description: '', percentage: '', eligibility_type: '', eligibility_condition: '', date_method: '', date_value: '', fixed_date: '',
+  key: nextKey++, code: `M${n}`, name: '', description: '', percentage: '', eligibility_type: '', date_method: '', date_value: '', fixed_date: '',
   required_verifications: [], required_documents: [], requires_approval: true, placement_threshold: '', not_payable_after_days: '', payment_terms_days: '',
 });
 const toItem = (i: MilestoneItem): ItemForm => ({
-  key: nextKey++, code: i.code, name: i.name, description: i.description ?? '', percentage: i.percentage, eligibility_type: i.eligibility_type, eligibility_condition: i.eligibility_condition,
+  key: nextKey++, code: i.code, name: i.name, description: i.description ?? '', percentage: i.percentage, eligibility_type: i.eligibility_type,
   date_method: i.date_method, date_value: i.date_value ?? '', fixed_date: i.fixed_date ?? '', required_verifications: i.required_verifications, required_documents: i.required_documents.map((d) => ({ ...d })),
   requires_approval: i.requires_approval, placement_threshold: i.placement_threshold ?? '', not_payable_after_days: String(i.not_payable_after_days ?? ''), payment_terms_days: String(i.payment_terms_days ?? ''),
 });
@@ -60,7 +59,6 @@ const itemBody = (i: ItemForm, index: number) => ({
   description: orNull(i.description),
   percentage: i.percentage.trim(),
   eligibility_type: i.eligibility_type || undefined,
-  eligibility_condition: i.eligibility_condition,
   date_method: i.date_method || undefined,
   date_value: VALUE[i.date_method] ? orNull(i.date_value) : null,
   fixed_date: i.date_method === 'FIXED_DATE' ? i.fixed_date || null : null,
@@ -176,7 +174,6 @@ function Item({ i, n, last, types, errors, disabled, change, move, remove }: Ite
         {VALUE[i.date_method] ? <TextField form={form} name="date_value" label={VALUE[i.date_method]!} required inputMode="decimal" disabled={disabled} hint={dayHint(i.date_method, i.date_value)} /> : null}
         {i.date_method === 'FIXED_DATE' ? <TextField form={form} name="fixed_date" label="Fixed date" type="date" required disabled={disabled} /> : null}
         {i.eligibility_type === 'PLACEMENT' ? <TextField form={form} name="placement_threshold" label="Placement needed (%)" required inputMode="decimal" disabled={disabled} maxLength={6} /> : null}
-        <TextField form={form} name="eligibility_condition" label="Condition, as printed" required wide disabled={disabled} maxLength={1000} hint="For example: after the training has commenced." />
         {ownTerms ? <TextField form={form} name="payment_terms_days" label="Payment due after (days)" inputMode="numeric" disabled={disabled} hint="Empty: the general payment terms." /> : null}
         {placement ? <TextField form={form} name="not_payable_after_days" label="No longer payable after (days)" inputMode="numeric" disabled={disabled} hint="Counted from the expected date. Empty: never." /> : null}
         <fieldset className="wide" disabled={disabled}>

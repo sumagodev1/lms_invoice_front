@@ -538,7 +538,6 @@ export function MilestonePage() {
                 <Card title="Eligibility">
                   <Details
                     items={[
-                      ['Condition', m.eligibility_condition],
                       ['Share of the fee', pct(m.percentage)],
                       ['Expected date', date(m.expected_date)],
                       m.placement_threshold ? ['Placement needed', pct(m.placement_threshold)] : null,

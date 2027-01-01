@@ -61,7 +61,7 @@ const toItem = (l: Line, n: number) => {
   const method = c.method || l.date_method;
   const name = l.condition === 'OTHER' ? l.text.trim() : c.name(num(l.value));
   return {
-    sequence: n + 1, code: `M${n + 1}`, name, percentage: l.percentage.trim(), eligibility_type: c.type, eligibility_condition: name, date_method: method,
+    sequence: n + 1, code: `M${n + 1}`, name, percentage: l.percentage.trim(), eligibility_type: c.type, date_method: method,
     date_value: l.condition === 'MIDDLE' ? '50' : DATE_VALUE[method] ? orNull(l.value) : null,
     fixed_date: method === 'FIXED_DATE' ? l.fixed_date || null : null,
     placement_threshold: l.condition === 'PLACEMENT' ? orNull(l.value) : null,

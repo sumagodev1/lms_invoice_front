@@ -387,7 +387,6 @@ function Overview({ b, ask }: { b: Batch; ask: (d: Dialog) => void }) {
               { key: 'pct', label: 'Share', num: true, cell: (m) => pct(m.percentage) },
               { key: 'date', label: 'Expected date', nowrap: true, cell: (m) => date(m.expected_date) },
               { key: 'qty', label: 'Invoice quantity', num: true, cell: (m) => count(m.invoice_quantity) },
-              { key: 'condition', label: 'Condition', cell: (m) => m.eligibility_condition },
               { key: 'status', label: 'Status', cell: (m) => <Badge status={m.status} /> },
               { key: 'blockers', label: 'Still needed', cell: (m) => <StillNeeded m={m} /> },
               ...(can('verifications.mark_not_eligible') && b.status === 'APPROVED'
