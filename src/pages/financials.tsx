@@ -92,7 +92,7 @@ export const feeBody = (v: Values) => ({
 
 /* `active`: for a fee that is put in force at once, which cannot use a draft. `until`: the day it ends by itself, before the next one.
    `oneBatch`: a fee of one batch alone, which has no dates of its own. */
-export function FeeFields({ form, course, annexure, disabled, active, until, oneBatch }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean; active?: boolean; until?: string | null; oneBatch?: boolean }) {
+export function FeeFields({ form, course, annexure, disabled, active, until, oneBatch, rowTerms }: { form: Form<Values>; course: string; annexure: string; disabled?: boolean; active?: boolean; until?: string | null; oneBatch?: boolean; /* The row of the Annexure has its own payment terms: none are chosen here. */ rowTerms?: boolean }) {
   const v = form.values;
   const taxable = v.tax_treatment === 'TAXABLE';
   const unit = { PER_CANDIDATE: 'per student', PER_MONTH: 'per student per month', PER_DAY: 'per student per day' }[v.pricing_method] ?? 'per student';
@@ -124,7 +124,7 @@ export function FeeFields({ form, course, annexure, disabled, active, until, one
         {taxable ? <TextField form={form} name="gst_rate" label="GST percentage" required inputMode="decimal" disabled={disabled} maxLength={6} hint="Change it if the approved rate is different." /> : null}
         {taxable ? <CheckField form={form} name="fee_includes_gst" label="The fee above includes GST" disabled={disabled} /> : null}
       </div>
-      <h3>{oneBatch ? 'Milestones' : 'Use'}</h3>
+      {oneBatch && rowTerms ? null : <h3>{oneBatch ? 'Milestones' : 'Use'}</h3>}
       <div className="form-grid">
         {oneBatch ? null : (
           <>
@@ -132,7 +132,7 @@ export function FeeFields({ form, course, annexure, disabled, active, until, one
             <TextField form={form} name="effective_to" label="In force until" type="date" disabled={disabled} hint={until ? `Empty: until ${date(until)}, because from the next day the fee already entered applies.` : 'Empty: until further notice.'} />
           </>
         )}
-        <SelectField
+        {rowTerms ? null : <SelectField
           form={form}
           name="milestone_config_set_id"
           label="Milestone configuration"
@@ -140,7 +140,7 @@ export function FeeFields({ form, course, annexure, disabled, active, until, one
           empty="The one that applies to the batch"
           options={usable.map((s) => ({ value: s.id, label: `${s.name}, version ${s.version}${s.status === 'DRAFT' ? ' (draft)' : ''}` }))}
           hint="Choose one only when this fee needs other milestones than usual."
-        />
+        />}
       </div>
     </>
   );

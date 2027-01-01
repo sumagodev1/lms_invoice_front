@@ -120,6 +120,23 @@ export interface AnnexureType {
   delete_problem: string | null;
 }
 
+/* A row of the table of an Annexure as its Word file has it; terms: the payment terms of its own. */
+export interface AnnexureRow {
+  id: string;
+  kind: 'COURSE' | 'HEADING';
+  sr_no: string | null;
+  programme: string | null;
+  duration: string | null;
+  cells: string[];
+  terms: { set_id: string; version: number; activated_at: string; activated_by: string | null; items: MilestoneItem[] } | null;
+}
+export interface AnnexureRows {
+  table: { file_name: string; uploaded_at: string; columns: { label: string; width: number }[] } | null;
+  rows: AnnexureRow[];
+}
+/* The row a configured batch follows, as it was then. */
+type RowOfTerms = { id: string; sr_no: string; programme: string; duration: string | null };
+
 /* A batch that waits for something before its invoicing starts. */
 export interface LobbyBatch {
   id: string;
@@ -155,6 +172,7 @@ export interface LobbyBatch {
         at: string;
         by: string | null;
         annexure_name: string;
+        annexure_row?: RowOfTerms | null;
         milestones: { code: string; percentage: string; status: string; invoiced: boolean }[];
       })
     | null;
@@ -338,6 +356,7 @@ export interface FinancialTerms {
   snapshot_revision?: number;
 }
 export interface Batch extends BatchBase {
+  annexure_row_id?: string | null;
   /* The invoices in force: another Annexure cancels them, which a payment on one prevents. */
   invoices: { id: string; invoice_number: string; milestone_code: string; has_payment: boolean }[];
   milestones: BatchMilestone[];
@@ -345,7 +364,7 @@ export interface Batch extends BatchBase {
     revision: number;
     reason: string | null;
     created_at: string;
-    terms: { financial: FinancialTerms; milestone_set: { name: string; version: number } };
+    terms: { financial: FinancialTerms; annexure_row?: RowOfTerms; milestone_set: { name: string; version: number } };
   } | null;
   conflicts: Conflict[];
   purchase_orders?: { id: string; po_number: string; status: 'ISSUED' | 'CANCELLED' }[];
@@ -501,7 +520,7 @@ export interface Invoice {
 /* What a tax invoice says, as it was issued. */
 export interface InvoiceContent {
   /* 2: the layout of the client's sample of 2026-12-21; missing on invoices issued before, shown as they were printed. */
-  format?: 2;
+  format?: 2 | 3;
   title: string;
   invoice_number: string;
   invoice_date: string;

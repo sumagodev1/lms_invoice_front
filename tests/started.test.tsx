@@ -628,6 +628,13 @@ describe('the invoice on its page', () => {
     expect(sheet.queryByText('BILL TO:')).not.toBeInTheDocument();
   });
 
+  it('since the sample of 2027-01-01 ends with Authorised Signatory alone', () => {
+    render(<InvoiceSheet id="i1" c={{ ...content, format: 3, basis: null, documents: [], declaration: null }} />);
+    expect(screen.getByText('Authorised Signatory')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Supplier and recipient' })).toBeInTheDocument();
+    for (const gone of [/Signature & Seal/, /^Basis/, /Declaration/, /Supporting documents/]) expect(screen.queryByText(gone)).not.toBeInTheDocument();
+  });
+
   it('has the logo it was issued with, and addresses broken as the PDF breaks them', async () => {
     const calls = serve({ 'GET /auth/me': { data: person('Asha') } });
     show(<InvoiceSheet id="i1" c={{ ...content, seller: { ...content.seller, logo_document_id: 'd1', address: 'The Example, Fourth Floor, Behind Sample Petrol Pump, Sample Nagar, Nashik, Maharashtra 422000' }, buyer: { ...content.buyer, billing_address: '2 Test Street,\nMumbai 400001' } }} />);

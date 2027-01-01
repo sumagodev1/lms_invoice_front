@@ -9,7 +9,7 @@ import type { Permission, Profile } from '../src/types';
 
 /*
  * A stand-in for invoice_api: each "METHOD /path" answers in the API's own envelope. A GET that a test does not name answers
- * an empty list, so a page's filters load; any other call it does not name fails the test.
+ * an empty list (an Annexure: no table), so a page's filters load; any other call it does not name fails the test.
  */
 export interface Call {
   method: string;
@@ -37,7 +37,7 @@ export function serve(routes: Record<string, Route>): Call[] {
         auth: (init.headers as Record<string, string>)?.Authorization ?? null,
       };
       calls.push(call);
-      const route = routes[`${call.method} ${call.path}`] ?? (call.method === 'GET' ? { data: [], meta: { page: 1, limit: 25, total: 0, totalPages: 0 } } : refused(500, `Not expected: ${call.method} ${call.path}`));
+      const route = routes[`${call.method} ${call.path}`] ?? (call.method === 'GET' && /^\/annexure-types\/[^/]+\/rows$/.test(call.path) ? { data: { table: null, rows: [] } } : call.method === 'GET' ? { data: [], meta: { page: 1, limit: 25, total: 0, totalPages: 0 } } : refused(500, `Not expected: ${call.method} ${call.path}`));
       const r = typeof route === 'function' ? await route(call) : route;
       const status = r.status ?? 200;
       return new Response(JSON.stringify({ success: status < 400, status, message: r.message ?? 'OK', data: r.data ?? null, meta: r.meta, error: r.error }), { status, headers: { 'Content-Type': 'application/json' } });

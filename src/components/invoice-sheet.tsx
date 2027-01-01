@@ -33,7 +33,7 @@ const Lines = ({ of }: { of: (string | null | undefined | false)[] }) => (
 
 /* `id`: of the invoice, whose logo is the one it was issued with. Each invoice is shown in the layout it was issued in. */
 export function InvoiceSheet(p: { id: string; c: InvoiceContent; cancelled?: boolean }) {
-  return p.c.format === 2 ? <TableSheet {...p} /> : <FirstSheet {...p} />;
+  return p.c.format ? <TableSheet {...p} /> : <FirstSheet {...p} />;
 }
 
 /* The first layout, of the invoices issued before 2026-12-21. */
@@ -162,7 +162,7 @@ function FirstSheet({ id, c, cancelled }: { id: string; c: InvoiceContent; cance
 }
 
 /*
- * The layout of the client's sample of 2026-12-21, as the PDF prints it (invoice_api, src/pdf/tax-invoice.ts): the logo over a red
+ * The layout of the client's samples of 2026-12-21 and 2027-01-01, as the PDF prints it (invoice_api, src/pdf/tax-invoice.ts): the logo over a red
  * rule, the references, supplier and recipient, the amounts, the amount in words, the basis, the bank, the documents enclosed,
  * the declaration and the signature, and the seller's address at the foot.
  */
@@ -374,12 +374,12 @@ function TableSheet({ id, c, cancelled }: { id: string; c: InvoiceContent; cance
             {c.terms_and_conditions}
           </p>
         ) : null}
-        <div className="sign">
+        <div className={c.format === 3 ? 'sign roomy' : 'sign'}>
           <p>
             For <strong>{s.name}</strong>
           </p>
           <p className="signatory">
-            <strong>Authorised Signatory (Signature &amp; Seal)</strong>
+            <strong>{c.format === 3 ? 'Authorised Signatory' : 'Authorised Signatory (Signature & Seal)'}</strong>
             {signer ? <span className="line">{signer}</span> : null}
           </p>
         </div>

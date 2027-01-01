@@ -284,6 +284,13 @@ fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 1
 .tbl .tick { text-align: center; }
 .tbl .tick input { margin: 0; vertical-align: middle; }
 .tbl tfoot td { background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 0; font-weight: 700; }
+/* The table of an Annexure, as its Word file has it. */
+.tbl.annexure { table-layout: fixed; min-width: 940px; }
+.tbl.annexure th, .tbl.annexure td { padding-inline: 8px; }
+.tbl.annexure td { white-space: pre-line; overflow-wrap: break-word; }
+.tbl.annexure .group th { text-align: left; white-space: normal; background: var(--surface-2); font-weight: 700; }
+.tbl.annexure .keep .row-actions { margin-top: 8px; }
+.row-terms { margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .tbl tr.dim td { color: var(--muted); }
 .tbl small { display: block; font-size: 12.5px; color: var(--muted); }
 .tbl-wrap.pin th:first-child, .tbl-wrap.pin td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--border); }
@@ -516,7 +523,7 @@ pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
 .sheet.v2 .banner-name { margin: 0; font-size: calc(var(--pt) * 14); font-weight: 700; text-align: center; }
 .sheet.v2 h2 { margin: calc(var(--pt) * 22) 0 calc(var(--pt) * 8); font-size: calc(var(--pt) * 14); }
 .sheet.v2 table.grid { width: 100%; margin: 0 0 calc(var(--pt) * 14); border: 0; border-collapse: collapse; table-layout: fixed; }
-.sheet.v2 .grid th, .sheet.v2 .grid td { height: auto; padding: calc(var(--pt) * 1.8) calc(var(--pt) * 5.4); border: calc(var(--pt) * 0.5) solid #000; font-size: calc(var(--pt) * 8.8); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.sheet.v2 .grid th, .sheet.v2 .grid td { height: auto; padding: calc(var(--pt) * 2.8) calc(var(--pt) * 5.4); border: calc(var(--pt) * 0.5) solid #7f7f7f; font-size: calc(var(--pt) * 8.8); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .sheet.v2 .grid th { width: auto; font-weight: 700; }
 .sheet.v2 .refs-table th, .sheet.v2 .bank-table tbody th, .sheet.v2 .amounts tfoot tr.strong > * { background: #eef2f9; }
 .sheet.v2 .grid thead th { background: #d9e2f3; }
@@ -524,7 +531,7 @@ pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
 .sheet.v2 .amounts thead th { font-size: calc(var(--pt) * 7.9); overflow-wrap: normal; hyphens: none; }
 .sheet.v2 .amounts .amt-head, .sheet.v2 .amounts .amt { text-align: right; }
 .sheet.v2 .amounts tbody td { height: auto; }
-.sheet.v2 .amounts tfoot td { border-top: calc(var(--pt) * 0.5) solid #000; font-weight: 400; }
+.sheet.v2 .amounts tfoot td { border-top: calc(var(--pt) * 0.5) solid #7f7f7f; font-weight: 400; }
 .sheet.v2 .amounts tfoot th { text-align: right; font-weight: 400; }
 .sheet.v2 .amounts tfoot tr.strong > * { font-weight: 700; }
 .sheet.v2 .amounts { margin-bottom: 0; }
@@ -535,5 +542,6 @@ pre.terms { margin: 0; white-space: pre-wrap; font: inherit; }
 .sheet.v2 .sign { margin-top: calc(var(--pt) * 3); text-align: right; }
 .sheet.v2 .sign p { margin: 0; }
 .sheet.v2 .sign .signatory { margin-top: calc(var(--pt) * 18); }
+.sheet.v2 .sign.roomy .signatory { margin-top: calc(var(--pt) * 98); }
 .sheet.v2 .sign .signatory .line { font-size: calc(var(--pt) * 7.9); }
 .sheet.v2 .page-foot { margin-top: auto; padding-top: calc(var(--pt) * 20); color: #555; font-size: calc(var(--pt) * 7); text-align: center; }

@@ -94,7 +94,7 @@ export function UploadButton({ path, fields, accept = DOCUMENTS, maxMb = 10, chi
   maxMb?: number;
   children: ReactNode;
   done: string;
-  onDone: () => void;
+  onDone: (r: { data: unknown }) => void;
   className?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -109,7 +109,7 @@ export function UploadButton({ path, fields, accept = DOCUMENTS, maxMb = 10, chi
     const r = await run(() => api.upload(path, file, fields));
     if (r) {
       toast(done);
-      onDone();
+      onDone(r);
     }
   };
   return (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { RowField, useAnnexureRows } from '../components/annexure-rows';
 import { ChangeConfiguration, configuredText, feeText, Terms } from '../components/batch-configuration';
 import { FilterBar } from '../components/filters';
 import { FormDialog, orNull, SelectField, TextField, useForm } from '../components/form';
@@ -231,8 +232,10 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
   /* The batch's own engagement order, else the client's, else the last one entered: to keep or change. */
   const order = b.engagement_order ?? b.suggested_engagement_order ?? '';
   const mayOrder = can('batches.edit');
-  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.needs.some((n) => n.code === 'CONFIGURE') ? '' : (b.annexure_type_id ?? ''), effective_from: from, engagement_order: order });
+  const form = useForm({ ...EMPTY_FEE, course_id: course, annexure_type_id: b.needs.some((n) => n.code === 'CONFIGURE') ? '' : (b.annexure_type_id ?? ''), effective_from: from, engagement_order: order, annexure_row_id: '' });
   const v = form.values;
+  /* An approved batch keeps its Annexure: a fee for another one is not about its rows. */
+  const rows = useAnnexureRows(b.status === 'DRAFT' || v.annexure_type_id === b.annexure_type_id ? v.annexure_type_id : '', v.annexure_row_id);
   /* A fee of the same Annexure that starts later stays as it is: this one ends the day before. */
   const fees = useLoad<FinancialConfig[]>('/financial-configs', { course_id: course, status: 'ACTIVE' });
   const later = (fees.data ?? []).filter((f) => f.annexure_type_id === v.annexure_type_id && f.effective_from > v.effective_from).map((f) => f.effective_from).sort()[0];
@@ -248,6 +251,8 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
     if (mayOrder && entered !== (b.engagement_order ?? null))
       await api.patch(`/batches/${b.id}`, { engagement_order: entered, ...(b.status === 'APPROVED' ? { reason: 'Engagement order entered when the course was configured' } : {}) });
     let message = 'Saved.';
+    /* First its row: an approved batch starts as soon as its course has the fee. */
+    if (b.status === 'APPROVED' && rows.row) await api.post(`/lobby/${b.id}/configure`, { annexure_type_id: v.annexure_type_id, annexure_row_id: rows.row.id });
     if (!oneBatch) {
       const fee = feeBody(v);
       const draft = await api.post<FinancialConfig>('/financial-configs', { course_id: course, annexure_type_id: v.annexure_type_id || undefined, ...fee, effective_to: fee.effective_to ?? until });
@@ -260,7 +265,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
       }
     }
     /* This batch alone; the next batches of the course wait for their own. */
-    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, { annexure_type_id: v.annexure_type_id, ...(oneBatch ? { fee: batchFee(v) } : {}) }).catch((e: unknown) => {
+    if (b.status === 'DRAFT') message = (await api.post(`/lobby/${b.id}/configure`, { annexure_type_id: v.annexure_type_id, ...(rows.row ? { annexure_row_id: rows.row.id } : {}), ...(oneBatch ? { fee: batchFee(v) } : {}) }).catch((e: unknown) => {
         if (e instanceof ApiError) for (const d of e.details) d.field = d.field?.replace('body.fee.', 'body.');
         throw e;
       })).message;
@@ -279,6 +284,7 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
         const wrong: Record<string, string> = {};
         if (mayOrder && !x.engagement_order.trim()) wrong.engagement_order = 'Enter the engagement order: it is printed on the invoices of this batch';
         if (!x.annexure_type_id) wrong.annexure_type_id = 'Choose the Annexure';
+        else if (rows.missing) wrong[rows.rows.length ? 'annexure_row_id' : 'annexure_type_id'] = rows.missing;
         if (!x.fee_per_student.trim()) wrong.fee_per_student = 'Enter the course fee';
         return wrong;
       }}
@@ -322,18 +328,24 @@ function Configure({ b, from, onClose, done }: DialogProps & { from: string }) {
           required
           empty="Choose the Annexure"
           options={(annexures.data ?? []).filter((x) => x.is_active).map((x) => ({ value: x.id, label: x.name }))}
-          onPick={() => form.set('milestone_config_set_id', '')}
+          onPick={() => form.patch({ milestone_config_set_id: '', annexure_row_id: '' })}
           hint={<Link to="/config/annexures">Add or change an Annexure</Link>}
         />
+        <RowField form={form} of={rows} onPick={() => form.set('milestone_config_set_id', '')} />
       </div>
-      <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} />
+      {/* First the row, whose details are then shown; after it the fee. */}
+      {rows.rows.length && !v.annexure_row_id ? <p className="muted">Choose the Sr. No. to go on to the fee.</p> : (
+      <>
+      <Terms b={b} annexure={v.annexure_type_id} chosen={v.milestone_config_set_id} row={rows.row} />
       {/* The fee fields know only the fee: the engagement order beside them is not theirs. */}
-      <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} oneBatch={oneBatch} />
+      <FeeFields form={form as unknown as Parameters<typeof FeeFields>[0]['form']} course={course} annexure={v.annexure_type_id} active until={until} oneBatch={oneBatch} rowTerms={Boolean(rows.row?.terms)} />
       {oneBatch ? (
         <p className="hint">
           Now for {b.course_name}: {inForce.map((f) => `${f.annexure_name}, ${feeText(f)}`).join('; ')}.
         </p>
       ) : null}
+      </>
+      )}
     </FormDialog>
   );
 }

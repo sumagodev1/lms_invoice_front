@@ -6,7 +6,8 @@ import { useLoad } from '../hooks';
 import { expected } from '../pages/annexures';
 import { GST_RATE } from '../pages/financials';
 import { useCan } from '../session';
-import type { AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
+import type { AnnexureRow, AnnexureType, Batch, FinancialConfig, MilestoneConfig } from '../types';
+import { NO_ROW, RowField, rowName, useAnnexureRows } from './annexure-rows';
 import { CheckField, FormDialog, SelectField, TextField, useForm } from './form';
 import { Table } from './table';
 import { Modal, Notice, Ready } from './ui';
@@ -17,14 +18,16 @@ type Fee = Pick<FinancialConfig, 'fee_per_student' | 'fee_includes_gst' | 'tax_t
 const unit = (f: Pick<Fee, 'pricing_method' | 'billing_units'>) => (f.pricing_method === 'PER_CANDIDATE' ? 'per student' : `per student and ${f.pricing_method === 'PER_MONTH' ? 'month' : 'day'}, ${f.billing_units} ${f.pricing_method === 'PER_MONTH' ? 'months' : 'days'}`);
 export const feeText = (f: Fee): string => `${inr(f.fee_per_student)} ${unit(f)}, ${f.tax_treatment === 'TAXABLE' ? `GST ${pct(f.gst_rate)} ${f.fee_includes_gst ? 'included' : 'extra'}` : 'no GST'}${f.own_fee ? ', for this batch only' : ''}`;
 
-/* The payment terms a batch would get from an Annexure: those chosen for the fee, else those of its course, its program, or of every course. */
-export function Terms({ b, annexure, chosen }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string; chosen?: string }) {
+/* The payment terms a batch would get from an Annexure: those of its row in the table, else those chosen for the fee, else those of its course, its program, or of every course. */
+export function Terms({ b, annexure, chosen, row }: { b: { start_date: string | null; course_id: string | null; program_id: string | null }; annexure: string; chosen?: string; row?: AnnexureRow | null }) {
   const can = useCan();
   const sets = useLoad<MilestoneConfig[]>(annexure && can('milestone_config.view', 'financial_config.view') ? '/milestone-configs' : null, { annexure_type_id: annexure, status: 'ACTIVE' });
   if (!annexure || !sets.data) return null;
   const on = b.start_date ?? '';
   const inForce = sets.data.filter((s) => s.effective_from <= on && (!s.effective_to || s.effective_to >= on));
-  const set = chosen
+  const set: Pick<MilestoneConfig, 'annexure_name' | 'items'> | undefined = row?.terms
+    ? { annexure_name: `Sr. No. ${row.sr_no}`, items: row.terms.items }
+    : chosen
     ? inForce.find((s) => s.id === chosen)
     : inForce.find((s) => s.course_id && s.course_id === b.course_id) ?? inForce.find((s) => !s.course_id && s.program_id && s.program_id === b.program_id) ?? inForce.find((s) => !s.course_id && !s.program_id);
   if (!set)
@@ -81,7 +84,7 @@ export function ChangeConfiguration({ id, onClose, done }: { id: string; onClose
             <>
               <div className="dialog-text">
                 <p>
-                  {batchText(x)} follows <b>{x.annexure_name}</b> with a fee of <b>{feeText(x.snapshot.terms.financial)}</b>, since {dateTime(x.snapshot.created_at)}. It is read only, so that nothing changes by accident.
+                  {batchText(x)} follows <b>{listed(x.annexure_name, x.snapshot.terms.annexure_row && rowName(x.snapshot.terms.annexure_row))}</b> with a fee of <b>{feeText(x.snapshot.terms.financial)}</b>, since {dateTime(x.snapshot.created_at)}. It is read only, so that nothing changes by accident.
                 </p>
                 <p>
                   {!issued.length
@@ -135,8 +138,11 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   const was = b.snapshot!.terms.financial;
   const ownOf = (annexure: string) => (was.own_fee && annexure === b.annexure_type_id ? was : undefined);
   const startsFrom = (annexure: string) => ownOf(annexure) ?? inForce(annexure);
-  const form = useForm({ annexure_type_id: b.annexure_type_id, reissue: false, reason: '', engagement_order: b.engagement_order ?? '', ...feeValues(startsFrom(b.annexure_type_id)) });
+  /* The row of an Annexure: under the present one that of the batch, under another it is chosen anew. */
+  const rowOf = (annexure: string) => (annexure === b.annexure_type_id ? (b.annexure_row_id ?? NO_ROW) : '');
+  const form = useForm({ annexure_type_id: b.annexure_type_id, annexure_row_id: rowOf(b.annexure_type_id), reissue: false, reason: '', engagement_order: b.engagement_order ?? '', ...feeValues(startsFrom(b.annexure_type_id)) });
   const v = form.values;
+  const rows = useAnnexureRows(v.annexure_type_id, v.annexure_row_id);
   const taxable = v.gst === 'TAXABLE';
   const issued = issuedOf(b);
   const mayFee = can('financial_config.configure');
@@ -176,6 +182,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
       const r = await api.post(`/batches/${b.id}/revise-terms`, {
         reason: v.reason,
         ...(other ? { annexure_type_id: v.annexure_type_id } : {}),
+        ...(rows.rows.length && v.annexure_row_id !== rowOf(v.annexure_type_id) ? { annexure_row_id: v.annexure_row_id === NO_ROW ? null : v.annexure_row_id } : {}),
         ...(cancels.length ? { cancel_invoices: cancels.map((i) => i.id) } : {}),
         ...(reissues ? { reissue_invoices: b.invoices.map((i) => i.id) } : {}),
         ...(newOrder ? { engagement_order: v.engagement_order.trim() } : {}),
@@ -193,11 +200,14 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
   return (
     <FormDialog title={`Change the configuration of ${batchText(b)}`} form={form} size="wide" saveLabel={cancels.length ? `Cancel ${cancels.length > 1 ? 'invoices' : 'invoice'} and change` : reissues ? 'Change and issue again' : 'Change configuration'} onClose={onClose} save={save}
       /* Every invoice prints it: one that is there can be replaced, not emptied. */
-      check={(x): Record<string, string> => (newOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {})}
+      check={(x): Record<string, string> => ({
+        ...(newOrder && !x.engagement_order.trim() ? { engagement_order: 'Enter the engagement order: it is printed on the invoices of this batch' } : {}),
+        ...(rows.missing ? { [rows.rows.length ? 'annexure_row_id' : 'annexure_type_id']: rows.missing } : {}),
+      })}
     >
       <div className="dialog-text">
         <p>
-          Now: {b.annexure_name}, {feeText(was)}.{issued.length && !other && !reissues ? ` ${issued.join(', ')} ${issued.length > 1 ? 'stay' : 'stays'} as invoiced.` : ''} The terms of today stay in the history of the batch.
+          Now: {listed(b.annexure_name, b.snapshot!.terms.annexure_row && rowName(b.snapshot!.terms.annexure_row))}, {feeText(was)}.{issued.length && !other && !reissues ? ` ${issued.join(', ')} ${issued.length > 1 ? 'stay' : 'stays'} as invoiced.` : ''} The terms of today stay in the history of the batch.
         </p>
         {mayOrder ? (
           <p>
@@ -213,7 +223,10 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
           required
           disabled={locked}
           options={(annexures.data ?? [{ id: b.annexure_type_id, name: b.annexure_name ?? '', is_active: true }]).filter((a) => a.is_active || a.id === b.annexure_type_id).map((a) => ({ value: a.id, label: a.name }))}
-          onPick={(a) => take(startsFrom(a))}
+          onPick={(a) => {
+            form.set('annexure_row_id', rowOf(a));
+            take(startsFrom(a));
+          }}
           hint={
             !issued.length
               ? undefined
@@ -224,6 +237,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
                   : `Another Annexure cancels ${numbers}.`
           }
         />
+        <RowField form={form} of={rows} />
       </div>
       {cancels.length ? (
         <div style={{ marginTop: 14 }}>
@@ -232,7 +246,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
           </Notice>
         </div>
       ) : null}
-      <Terms b={b} annexure={v.annexure_type_id} />
+      <Terms b={b} annexure={v.annexure_type_id} row={rows.row} />
       {!now && !own ? (
         <div style={{ marginTop: 14 }}>
           <Notice tone={mayFee ? 'info' : 'warn'}>
@@ -291,7 +305,7 @@ function ChangeForm({ b, fees, onClose, done }: { b: Batch; fees: FinancialConfi
 }
 
 /* In a row of the started courses: what a configured batch follows. */
-export const configuredText = (c: Fee & { annexure_name: string; at: string; by: string | null; milestones: { code: string; invoiced: boolean }[] }) => ({
-  terms: `${c.annexure_name}, ${feeText(c)}`,
+export const configuredText = (c: Fee & { annexure_name: string; annexure_row?: { sr_no: string } | null; at: string; by: string | null; milestones: { code: string; invoiced: boolean }[] }) => ({
+  terms: `${c.annexure_name}${c.annexure_row ? ` Sr. No. ${c.annexure_row.sr_no}` : ''}, ${feeText(c)}`,
   since: listed(`Since ${dateTime(c.at)} by ${c.by ?? 'the system'}`, c.milestones.some((m) => m.invoiced) && `${c.milestones.filter((m) => m.invoiced).map((m) => m.code).join(', ')} invoiced`),
 });

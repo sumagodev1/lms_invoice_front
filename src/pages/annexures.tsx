@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { NewAnnexure, ScheduleDialog } from '../components/annexure-forms';
+import { AnnexureTable } from '../components/annexure-rows';
 import { CannotDelete, CheckField, ConfirmDialog, Field, FormBox, TextField, useForm, type Form } from '../components/form';
 import { Table } from '../components/table';
 import { Badge, Card, Icon, Notice, OnOff, PageHead, Ready, useToast } from '../components/ui';
@@ -22,6 +23,7 @@ export const typesOf = (rules: AnnexureRules | undefined): string[] => TYPES.fil
 const FIELDS: [token: string, label: string][] = [
   ['PROGRAM', 'Program'], ['COURSE', 'Course'], ['BATCH', 'Batch'], ['CENTRE', 'Centre'], ['ANNEXURE', 'Annexure'], ['MILESTONE_NO', 'Milestone number'], ['MILESTONE_CODE', 'Milestone code'],
   ['MILESTONE', 'Milestone name'], ['MILESTONE_DESCRIPTION', 'Milestone description'], ['PERCENTAGE', 'Share (%)'], ['DURATION', 'Course duration'],
+  ['INSTALMENT', 'Instalment (1st)'], ['CONDITION', 'Condition'],
 ];
 
 /* ── The list ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -130,10 +132,11 @@ function Annexure({ a, put }: { a: AnnexureType; put: (a: AnnexureType) => void 
   return (
     <>
       <PageHead title={a.name} sub="New batches take what is set here. A batch that is already approved keeps the milestones it started with." back={{ to: '/config/annexures', label: 'Annexure Types' }} actions={<OnOff on={a.is_active} />} />
+      <AnnexureTable a={a} />
       {can('milestone_config.view', 'financial_config.view') ? (
         <Card
-          title="Payment terms"
-          sub="How the fee is divided into invoices, when each one is due and what it needs. Which invoice the end of a batch releases is decided here too: for a batch that comes from the other system, the completion, and whatever is counted from the end date, waits until the batch is ended there."
+          title="General payment terms"
+          sub="For every batch whose row in the table has no payment terms of its own. How the fee is divided into invoices, when each one is due and what it needs. Which invoice the end of a batch releases is decided here too: for a batch that comes from the other system, the completion, and whatever is counted from the end date, waits until the batch is ended there."
           actions={
             can('milestone_config.configure') ? (
               <Link className="btn ghost" to={`/config/milestones/new?annexure=${a.id}`}>
@@ -314,7 +317,7 @@ function Wording({ form, disabled, first }: { form: Form<Values>; disabled: bool
   };
   const sample: Record<string, string> = {
     PROGRAM: 'Skill Development Programme', COURSE: 'Full Stack Development', BATCH: 'IPP-B-0001', CENTRE: 'Sample Centre', ANNEXURE: form.values.name, MILESTONE_NO: String(first?.sequence ?? 1), MILESTONE_CODE: first?.code ?? 'M1',
-    MILESTONE: first?.name ?? 'Training Commencement', MILESTONE_DESCRIPTION: first?.description ?? 'Description of the milestone', PERCENTAGE: pct(first?.percentage ?? '50').replace('%', ''), DURATION: '3 months',
+    MILESTONE: first?.name ?? 'Training Commencement', MILESTONE_DESCRIPTION: first?.description ?? 'Description of the milestone', PERCENTAGE: pct(first?.percentage ?? '50').replace('%', ''), DURATION: 'Three Months', INSTALMENT: '1st', CONDITION: 'commencement',
   };
   return (
     <>
