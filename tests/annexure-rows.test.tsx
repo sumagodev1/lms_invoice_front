@@ -38,8 +38,28 @@ describe('the table of an Annexure', () => {
   it('has no buttons for who may only look', async () => {
     open({}, ['annexure_config.view']);
     await screen.findByRole('table', { name: 'Table of Annexure 1' });
-    expect(screen.queryByRole('button', { name: /payment terms of/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /(payment terms|rate) of/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Upload a new file' })).not.toBeInTheDocument();
+  });
+
+  it('a rate is corrected on its row, for who may configure the Annexure', async () => {
+    const t = { ...rows, table: { ...rows.table, columns: rows.table.columns.map((c) => ({ ...c, rate: c.label === 'Rate quoted' })) } };
+    const calls = open({ 'GET /annexure-types/a1/rows': { data: t }, 'PUT /annexure-rows/r1/rates': { message: 'Rate of Sr. No. 1 saved.', data: {} } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit the rate of Sr. No. 1, First Course' }));
+    const d = within(screen.getByRole('dialog'));
+    const field = d.getByLabelText(/^Rate quoted/);
+    expect(field).toHaveValue('11');
+    await userEvent.click(d.getByRole('button', { name: 'Save rate' }));
+    expect(d.getByText('The rate is the same as before')).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, '12x');
+    await userEvent.click(d.getByRole('button', { name: 'Save rate' }));
+    expect(d.getByText(/^Enter an amount such as/)).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, '1,40,000');
+    await userEvent.click(d.getByRole('button', { name: 'Save rate' }));
+    expect(await screen.findByText('Rate of Sr. No. 1 saved.')).toBeInTheDocument();
+    expect(sent(calls, 'PUT')[0]!.body).toEqual({ rates: [{ column: 4, value: '1,40,000' }] });
   });
 
   it('a row gets any payments and conditions, saved only at 100%', async () => {

@@ -131,7 +131,7 @@ export interface AnnexureRow {
   terms: { set_id: string; version: number; activated_at: string; activated_by: string | null; items: MilestoneItem[] } | null;
 }
 export interface AnnexureRows {
-  table: { file_name: string; uploaded_at: string; columns: { label: string; width: number }[] } | null;
+  table: { file_name: string; uploaded_at: string; columns: { label: string; width: number; rate?: boolean }[] } | null;
   rows: AnnexureRow[];
 }
 /* The row a configured batch follows, as it was then. */

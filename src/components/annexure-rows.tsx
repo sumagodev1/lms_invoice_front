@@ -11,7 +11,7 @@ import { Card, Details, Icon, Notice, Ready, useToast } from './ui';
 
 /*
  * The table of an Annexure exactly as its Word file has it, with the payment terms of each row beside it (docs/OPEN_QUESTIONS.md,
- * Q-80). The file is the master: here only the shares and their conditions are configured.
+ * Q-80). The file is the master: here the shares and their conditions are configured, and a rate can be corrected.
  */
 
 /* ── The conditions a payment can have ─────────────────────────────────────────────────────────────────────────────── */
@@ -173,6 +173,42 @@ function RowTerms({ r, onClose, onDone }: { r: AnnexureRow; onClose: () => void;
   );
 }
 
+/* ── The rates of one row ──────────────────────────────────────────────────────────────────────────────────────────── */
+function RowRates({ r, columns, onClose, onDone }: { r: AnnexureRow; columns: { label: string; rate?: boolean }[]; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const rates = columns.map((c, n) => ({ ...c, n })).filter((c) => c.rate);
+  const form = useForm<Record<string, string>>(Object.fromEntries(rates.map((c) => [`r${c.n}`, r.cells[c.n] ?? ''])));
+  const changed = rates.filter((c) => form.values[`r${c.n}`]!.trim() !== (r.cells[c.n] ?? ''));
+  return (
+    <FormDialog
+      title={`Edit rate: ${rowName(r)}`}
+      form={form}
+      saveLabel="Save rate"
+      onClose={onClose}
+      check={(v) => {
+        const out: Record<string, string> = {};
+        for (const c of changed) if (!/^(\d[\d,]*(\.\d{1,2})?|\D+)$/.test(v[`r${c.n}`]!.trim())) out[`r${c.n}`] = 'Enter an amount such as 1,40,000.00, or words such as Not Quoted';
+        if (!changed.length) out[`r${rates[0]!.n}`] = 'The rate is the same as before';
+        return out;
+      }}
+      save={async () => {
+        toast((await api.put(`/annexure-rows/${r.id}/rates`, { rates: changed.map((c) => ({ column: c.n, value: form.values[`r${c.n}`]!.trim() })) })).message);
+        onDone();
+      }}
+    >
+      <div className="dialog-text">
+        <p>The old and the new rate are kept in the Audit Log. The fee of a batch and its invoices do not change: the fee is entered in Configure or Change.</p>
+        <p>A Word file uploaded later brings its own rates again, so correct it in the file too.</p>
+      </div>
+      <div className="form-grid">
+        {rates.map((c) => (
+          <TextField key={c.n} form={form} name={`r${c.n}`} label={c.label} required wide maxLength={50} />
+        ))}
+      </div>
+    </FormDialog>
+  );
+}
+
 export const TermsList = ({ items }: { items: MilestoneItem[] }) => (
   <ul className="row-terms">
     {items.map((i) => (
@@ -192,6 +228,7 @@ export function AnnexureTable({ a }: { a: AnnexureType }) {
   const can = useCan();
   const data = useLoad<AnnexureRows & { gone?: string[] }>(`/annexure-types/${a.id}/rows`);
   const [edit, setEdit] = useState<AnnexureRow | null>(null);
+  const [rates, setRates] = useState<AnnexureRow | null>(null);
   const [remove, setRemove] = useState<AnnexureRow | null>(null);
   const [gone, setGone] = useState<string[]>([]);
   const toast = useToast();
@@ -202,7 +239,7 @@ export function AnnexureTable({ a }: { a: AnnexureType }) {
   return (
     <Card
       title={`${a.name} table`}
-      sub={table ? `As in ${table.file_name}, uploaded ${dateTime(table.uploaded_at)}. ${count(courses.filter((r) => r.terms).length)} of ${count(courses.length)} rows have their own payment terms; the others follow the general payment terms.` : 'The table of the Annexure as it is in its Word file, with payment terms for each row.'}
+      sub={table ? `From ${table.file_name}, uploaded ${dateTime(table.uploaded_at)}. ${count(courses.filter((r) => r.terms).length)} of ${count(courses.length)} rows have their own payment terms; the others follow the general payment terms.` : 'The table of the Annexure as it is in its Word file, with payment terms for each row.'}
       actions={
         mayFile && data.data ? (
           <UploadButton
@@ -220,6 +257,7 @@ export function AnnexureTable({ a }: { a: AnnexureType }) {
       }
     >
       {edit ? <RowTerms r={edit} onClose={() => setEdit(null)} onDone={data.reload} /> : null}
+      {rates && table ? <RowRates r={rates} columns={table.columns} onClose={() => setRates(null)} onDone={data.reload} /> : null}
       {remove ? (
         <ConfirmDialog
           title={`Remove the payment terms of Sr. No. ${remove.sr_no}?`}
@@ -271,7 +309,16 @@ export function AnnexureTable({ a }: { a: AnnexureType }) {
                     ) : (
                       <tr key={r.id}>
                         {r.cells.map((c, n) => (
-                          <td key={n}>{c}</td>
+                          <td key={n}>
+                            {c}
+                            {mayFile && n === d.table!.columns.findIndex((x) => x.rate) ? (
+                              <div className="row-actions">
+                                <button type="button" className="btn ghost sm" onClick={() => setRates(r)} aria-label={`Edit the rate of ${rowName(r)}`}>
+                                  Edit rate
+                                </button>
+                              </div>
+                            ) : null}
+                          </td>
                         ))}
                         <td className="keep">
                           {r.terms ? <TermsList items={r.terms.items} /> : <span className="muted small">General payment terms</span>}

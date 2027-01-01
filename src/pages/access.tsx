@@ -307,7 +307,7 @@ function RoleDialog({ row, copy, onClose, onDone }: { row: Role | null; copy?: R
 
 /* ── Audit log (PRD §23) ───────────────────────────────────────────────────────────────────────────────────────────── */
 const ENTITIES = [
-  'batch', 'batch_milestone', 'batch_conflict', 'verification', 'purchase_order', 'invoice', 'payment', 'program', 'course', 'annexure_type', 'financial_config', 'milestone_config', 'po_template',
+  'batch', 'batch_milestone', 'batch_conflict', 'verification', 'purchase_order', 'invoice', 'payment', 'program', 'course', 'annexure_type', 'annexure_row', 'financial_config', 'milestone_config', 'po_template',
   'po_template_version', 'api_configuration', 'company_profile', 'client', 'centre', 'settings', 'report', 'notification', 'user', 'role', 'system',
 ];
 export function AuditPage() {
